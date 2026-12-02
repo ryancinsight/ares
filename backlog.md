@@ -1,5 +1,8 @@
 # Ares Backlog
 
+[Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
+
+
 <a id="ares-stable-qualification"></a>
 ## ARES-STABLE-QUALIFICATION — ares stable-release qualification [patch] — todo
 - priority: verification; milestone: M-vessel-wall; basis: `39f515cf5362267415e930fe0a0abb505645db8d`.
