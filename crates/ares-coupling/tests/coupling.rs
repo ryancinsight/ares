@@ -31,12 +31,18 @@
     reason = "the exact comparisons are exact by derivation. A zero traction assembles an identically zero load, so every Krylov iterate stays exactly zero and the displacement is bit-zero rather than small. The exported values are copied out of the state rather than computed, so they are bit-identical to it."
 )]
 
+use std::{borrow::Cow, convert::Infallible};
+
 use ares::{DirichletConditions, PrescribedDisplacement, SimplexMesh, TractionFacet};
 use ares_coupling::{InvalidInterface, StructuralInterface, StructuralPartition};
 use ares_operator::ConstrainedStiffness;
-use athena_core::ConvergencePolicy;
+use athena_core::{ConvergencePolicy, NoObserver};
 use eunomia::RealField;
-use harmonia::Partition as _;
+use harmonia::{
+    CouplingError, FullRelaxation, IdentityTransfer, PairComponents, Partition, PartitionedPair,
+    Substep, Transfer, TransferError,
+};
+use horae::time::{Instant, StepSize};
 use proteus::IsotropicModuli;
 
 fn moduli(young: f64, poisson: f64) -> IsotropicModuli<f64> {
@@ -191,6 +197,161 @@ fn interface_work_equals_the_strain_energy() {
         "interface work {work:.6e} and strain energy {energy:.6e} violate W = 2U by \
          {relative:.3e} relative"
     );
+}
+
+/// Prescribed traction boundary for the one-way structural window.
+struct PrescribedTraction {
+    input_dimension: usize,
+    traction: [f64; 2],
+}
+
+impl Partition<f64> for PrescribedTraction {
+    type Error = Infallible;
+    type Checkpoint = ();
+
+    fn checkpoint(&self) -> Self::Checkpoint {}
+
+    fn restore(&mut self, (): &Self::Checkpoint) {}
+
+    fn state_dimension(&self) -> usize {
+        self.traction.len()
+    }
+
+    fn input_dimension(&self) -> usize {
+        self.input_dimension
+    }
+
+    fn output_dimension(&self) -> usize {
+        self.traction.len()
+    }
+
+    fn advance(
+        &mut self,
+        _substep: Substep<f64>,
+        state: &mut [f64],
+        _input: &[f64],
+    ) -> Result<(), Self::Error> {
+        state.copy_from_slice(&self.traction);
+        Ok(())
+    }
+
+    fn export(&self, state: &[f64], output: &mut [f64]) -> Result<(), Self::Error> {
+        output.copy_from_slice(state);
+        Ok(())
+    }
+}
+
+struct UniformFacetTransfer(usize);
+
+impl Transfer<f64> for UniformFacetTransfer {
+    fn destination_dimension(&self, source_dimension: usize) -> usize {
+        source_dimension * self.0
+    }
+
+    fn transfer<'a>(
+        &self,
+        source: &'a [f64],
+        scratch: &'a mut [f64],
+    ) -> Result<Cow<'a, [f64]>, TransferError> {
+        let expected = self.destination_dimension(source.len());
+        if scratch.len() != expected {
+            return Err(TransferError::Dimension {
+                expected,
+                actual: scratch.len(),
+            });
+        }
+        for facet in scratch.chunks_exact_mut(source.len()) {
+            facet.copy_from_slice(source);
+        }
+        Ok(Cow::Borrowed(scratch))
+    }
+}
+
+#[test]
+fn structural_window_replays_after_rejection_and_preserves_interface_work() {
+    use aequitas::systems::si::quantities::Time;
+
+    let fixture = Fixture::new(6, 3);
+    let traction = [3.0e6, 1.2e6];
+    let (structure, reference, expected_traction) = couple(&fixture, traction);
+    let boundary = PrescribedTraction {
+        input_dimension: structure.output_dimension(),
+        traction,
+    };
+    let mut structural_state = vec![-0.0; structure.state_dimension()];
+    let mut boundary_state = [-0.0; 2];
+    let mut structural_input = vec![-0.0; structure.input_dimension()];
+    let mut boundary_input = vec![-0.0; structure.output_dimension()];
+    let model = PairComponents::new(
+        structure,
+        boundary,
+        IdentityTransfer,
+        UniformFacetTransfer(fixture.interface_facets.len()),
+        FullRelaxation,
+    );
+    let mut pair =
+        PartitionedPair::<_, f64, 1, 1>::for_model(model).expect("compatible interfaces");
+    let start = Instant::new(Time::from_base(0.0)).expect("valid start");
+    let step = StepSize::new(Time::from_base(0.25)).expect("positive window");
+    let mut solve = |pair: &mut PartitionedPair<_, f64, 1, 1>, budget| {
+        pair.solve_window(
+            start,
+            step,
+            &mut structural_state,
+            &mut boundary_state,
+            &mut structural_input,
+            &mut boundary_input,
+            &ConvergencePolicy::new(1e-12, 0.0, budget).expect("valid policy"),
+            &mut NoObserver,
+        )
+    };
+    let failure = solve(&mut pair, 1).expect_err("the starting traction must change");
+    assert!(matches!(
+        failure,
+        CouplingError::NotConverged { iterations: 1, .. }
+    ));
+    for value in structural_state
+        .iter()
+        .chain(&boundary_state)
+        .chain(&structural_input)
+        .chain(&boundary_input)
+    {
+        assert_eq!(value.to_bits(), (-0.0_f64).to_bits());
+    }
+
+    let report = pair
+        .solve_window(
+            start,
+            step,
+            &mut structural_state,
+            &mut boundary_state,
+            &mut structural_input,
+            &mut boundary_input,
+            &ConvergencePolicy::new(1e-12, 0.0, 8).expect("valid policy"),
+            &mut NoObserver,
+        )
+        .expect("the repeated window converges");
+    assert!(report.residual_norm <= report.threshold);
+    assert_eq!(structural_input, expected_traction);
+    assert_eq!(boundary_state, traction);
+    for (actual, expected) in structural_state.iter().zip(&reference) {
+        assert!((actual - expected).abs() < 1e-12);
+    }
+    let (model, _) = pair.into_parts();
+    let (structure, ..) = model.into_parts();
+    let mut exported = vec![0.0; structure.output_dimension()];
+    structure
+        .export(&structural_state, &mut exported)
+        .expect("valid interface");
+    assert_eq!(boundary_input, exported);
+    let work = structure
+        .interface_work(&structural_input, &structural_state)
+        .expect("valid traction");
+    let energy = structure
+        .strain_energy(&structural_state)
+        .expect("valid state");
+    assert!(energy > 0.0);
+    assert!((work - 2.0 * energy).abs() / work.abs() < 1e-9);
 }
 
 #[test]

@@ -80,6 +80,7 @@ dependencies = [
  "athena-leto",
  "eunomia",
  "harmonia-coupling",
+ "horae-time",
  "leto",
  "leto-ops",
  "proteus-mat",
