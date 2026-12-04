@@ -33,7 +33,7 @@
 
 use std::{borrow::Cow, convert::Infallible};
 
-use ares::{DirichletConditions, PrescribedDisplacement, SimplexMesh, TractionFacet};
+use ares::{DirichletConditions, SimplexMesh, TractionFacet};
 use ares_coupling::{InvalidInterface, StructuralInterface, StructuralPartition};
 use ares_operator::ConstrainedStiffness;
 use athena_core::{ConvergencePolicy, NoObserver};
@@ -43,69 +43,10 @@ use harmonia::{
     Substep, Transfer, TransferError,
 };
 use horae::time::{Instant, StepSize};
-use proteus::IsotropicModuli;
 
-fn moduli(young: f64, poisson: f64) -> IsotropicModuli<f64> {
-    use aequitas::systems::si::quantities::{Dimensionless, Pressure};
-    IsotropicModuli::from_young_poisson(
-        Pressure::from_base(young),
-        Dimensionless::from_base(poisson),
-    )
-    .expect("inside the positive-definite domain")
-}
+mod fixture;
 
-/// A 2-by-1 strip of quads split into triangles, clamped at `x = 0`, with the
-/// `x = 2` face as the coupling interface.
-struct Fixture {
-    nodes: Vec<[f64; 2]>,
-    cells: Vec<[usize; 3]>,
-    interface_nodes: Vec<usize>,
-    interface_facets: Vec<[usize; 2]>,
-    clamped: Vec<PrescribedDisplacement<f64>>,
-}
-
-impl Fixture {
-    fn new(columns: usize, rows: usize) -> Self {
-        let (width, height) = (2.0_f64, 1.0_f64);
-        let index = |c: usize, r: usize| r * (columns + 1) + c;
-        let mut nodes = Vec::new();
-        for row in 0..=rows {
-            for column in 0..=columns {
-                nodes.push([
-                    width * column as f64 / columns as f64,
-                    height * row as f64 / rows as f64,
-                ]);
-            }
-        }
-        let mut cells = Vec::new();
-        for row in 0..rows {
-            for column in 0..columns {
-                let (a, b) = (index(column, row), index(column + 1, row));
-                let (c, d) = (index(column + 1, row + 1), index(column, row + 1));
-                cells.push([a, b, c]);
-                cells.push([a, c, d]);
-            }
-        }
-        let interface_nodes: Vec<usize> = (0..=rows).map(|r| index(columns, r)).collect();
-        let interface_facets: Vec<[usize; 2]> = (0..rows)
-            .map(|r| [index(columns, r), index(columns, r + 1)])
-            .collect();
-        let mut clamped = Vec::new();
-        for row in 0..=rows {
-            let node = index(0, row);
-            clamped.push(PrescribedDisplacement::new(node, 0, 0.0));
-            clamped.push(PrescribedDisplacement::new(node, 1, 0.0));
-        }
-        clamped.sort_by_key(ares::PrescribedDisplacement::degree_of_freedom::<2>);
-        Self {
-            nodes,
-            cells,
-            interface_nodes,
-            interface_facets,
-            clamped,
-        }
-    }
-}
+use fixture::{Fixture, moduli};
 
 /// Iteration budget of one coupling solve; the fixtures have at most 90
 /// unknowns, so it bounds a stalled solve rather than a converging one.
