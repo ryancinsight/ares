@@ -4,12 +4,13 @@ use eunomia::{FloatElement, NumericElement, RealField};
 
 /// Roundings added to `n` when the bound's own evaluation error is stated.
 ///
-/// The longest path to the bound in [`energy_imbalance_bound`] has `n + 10`
+/// The longest path to the bound in [`energy_imbalance_bound`] has `n + 8`
 /// roundings: the norm's `n` squares and sums, its root and the product by the
 /// threshold; the gamma term's three; the quotient by `1 - gamma`; the sum and
-/// the final quotient. Counting 16 over-counts it, which is valid because
-/// `gamma_k` increases with `k`, and absorbs the gamma term's second-order
-/// error.
+/// the final quotient. The measured gap [`EnergyImbalance::relative`] adds a
+/// subtraction and a quotient, so the bound must absorb `n + 10`. Counting 16
+/// over-counts that, which is valid because `gamma_k` increases with `k`, and
+/// absorbs the gamma term's second-order error.
 const EVALUATION_ROUNDINGS: usize = 16;
 
 /// The measured sides of the energy identity and the bound on their gap.
@@ -133,54 +134,71 @@ pub fn energy_imbalance_bound<T: RealField>(
     }
 }
 
-/// The unit roundoff `2^-24` of `f32`.
-fn f32_unit_roundoff() -> f64 {
-    f64::from(f32::EPSILON) / 2.0
-}
-
-/// Roundings that separate the bound at `f32` from its value in `f64`.
+/// Roundings on the longest path of one evaluation of the bound on the hand
+/// inputs below.
 ///
-/// On the hand-evaluated inputs every sum is an integer under `2^24` and the
-/// norm is exactly 32, so only the gamma quotients, the differences from one, the sum
-/// and the final quotient round: at most six on any path. The `f64` reference
-/// adds one smaller by `2^29`, so seven unit roundoffs bound the difference.
-const F32_PATH_ROUNDINGS: f64 = 7.0;
+/// Every sum there is an integer under `2^24` and the norm is exactly 32, so
+/// the products and sums are exact. Only `gamma` (a difference from one and a
+/// quotient), the divisions by `1 - gamma`, the sum of the two terms and the
+/// quotient by the margin round: at most six on any path.
+const HAND_PATH_ROUNDINGS: usize = 6;
 
-fn gamma_f64(terms: f64) -> f64 {
-    terms * f32_unit_roundoff() / (1.0 - terms * f32_unit_roundoff())
+/// `gamma_k` written out from its definition, so that a defect in the
+/// bound's own `gamma` is not repeated in the reference.
+fn reference_gamma<T: RealField>(terms: usize) -> T {
+    let one = <T as NumericElement>::ONE;
+    let unit_roundoff = T::EPSILON / (one + one);
+    let terms = <T as FloatElement>::from_count(terms);
+    terms * unit_roundoff / (one - terms * unit_roundoff)
 }
 
 /// 1024 entries, `high` on the first 768 and `low` on the rest.
-fn split(high: f32, low: f32) -> Vec<f32> {
+fn split<T: RealField>(high: T, low: T) -> Vec<T> {
     (0..1024)
         .map(|i| if i < 768 { high } else { low })
         .collect()
 }
 
-#[test]
-#[expect(
-    clippy::float_cmp,
-    reason = "the energies are sums of integers below 2^24 halved, exact in f32."
-)]
-fn the_bound_follows_the_hand_evaluated_expression() {
+fn assert_the_bound_follows_the_hand_evaluated_expression<T: RealField>() {
+    let count = <T as FloatElement>::from_count;
     // u = 1 so |u| = 32; f = 3 then -1 (S = 2048, S_abs = 2560); b = 5 then
-    // -3 (W' = 3072, W_abs = 4608). Mixed signs separate S_abs from S.
-    let (displacement, internal, external) = (vec![1.0; 1024], split(3.0, -1.0), split(5.0, -3.0));
-    let imbalance = energy_imbalance_bound(&displacement, &internal, &external, 0.5_f32, &[]);
+    // -3 (W' = 3072, W_abs = 4608). Mixed signs separate S_abs from S. The
+    // threshold, 7 * 2^15 unit roundoffs, makes the solver term 32 tau =
+    // 7168 * 1024 u equal the dot-product term to first order, so that no
+    // term of the bound hides below the other's rounding.
+    let unit_roundoff = T::EPSILON / (<T as NumericElement>::ONE + <T as NumericElement>::ONE);
+    let threshold = count(7 << 15) * unit_roundoff;
+    let displacement = vec![<T as NumericElement>::ONE; 1024];
+    let (internal, external) = (split(count(3), -count(1)), split(count(5), -count(3)));
+    let imbalance = energy_imbalance_bound(&displacement, &internal, &external, threshold, &[]);
 
-    assert_eq!(imbalance.strain_energy, 1024.0);
-    assert_eq!(imbalance.external_work, 1536.0);
-    // |u| tau = 16 over 1 - gamma_1026, plus gamma_1024 (2560 + 4608), over
-    // S = 2048 and the margin 1 - gamma_1040.
-    let expected = (16.0 / (1.0 - gamma_f64(1026.0)) + 7168.0 * gamma_f64(1024.0))
-        / 2048.0
-        / (1.0 - gamma_f64(1040.0));
-    let difference = (f64::from(imbalance.bound) - expected).abs() / expected;
+    assert_eq!(imbalance.strain_energy, count(1024));
+    assert_eq!(imbalance.external_work, count(1536));
+    // |u| tau over 1 - gamma_1026, plus gamma_1024 (2560 + 4608), over S = 2048
+    // and the margin 1 - gamma_1040.
+    let expected = (count(32) * threshold
+        / (<T as NumericElement>::ONE - reference_gamma::<T>(1026))
+        + count(7168) * reference_gamma::<T>(1024))
+        / count(2048)
+        / (<T as NumericElement>::ONE - reference_gamma::<T>(1040));
+    // Both evaluations err by at most gamma_6 relative, so they differ from
+    // each other by at most 2 gamma_6 / (1 - gamma_6) = gamma_12.
+    let tolerance = reference_gamma::<T>(2 * HAND_PATH_ROUNDINGS);
+    let difference = (imbalance.bound - expected).abs() / expected;
     assert!(
-        difference <= F32_PATH_ROUNDINGS * f32_unit_roundoff(),
-        "the bound {} differs from the hand value {expected} by {difference:.3e} relative",
-        imbalance.bound
+        difference <= tolerance,
+        "the bound {:?} differs from the hand value {:?} by {:?} relative, above {:?}",
+        imbalance.bound,
+        expected,
+        difference,
+        tolerance
     );
+}
+
+#[test]
+fn the_bound_follows_the_hand_evaluated_expression() {
+    assert_the_bound_follows_the_hand_evaluated_expression::<f32>();
+    assert_the_bound_follows_the_hand_evaluated_expression::<f64>();
 }
 
 #[test]
