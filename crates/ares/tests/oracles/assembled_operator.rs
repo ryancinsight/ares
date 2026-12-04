@@ -2,11 +2,12 @@
 
 use super::support::{moduli, square_patch};
 use ares::SimplexMesh;
+use eunomia::FloatElement;
 
-/// The oracle index as a float, through the checked conversion the cast rule
-/// requires instead of a bare `as`.
+/// The oracle index as a float, through the conversion the cast rule requires
+/// instead of a bare `as`; exact for an index up to `2^53`.
 fn scaled(index: usize) -> f64 {
-    f64::from(u32::try_from(index).expect("oracle index fits u32"))
+    <f64 as FloatElement>::from_count(index)
 }
 
 // ---------------------------------------------------------------------------

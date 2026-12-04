@@ -30,6 +30,7 @@
 
 use ares::{PrescribedDisplacement, SimplexMesh, TractionBoundary, TractionFacet};
 
+use super::balance::energy_imbalance_bound;
 use super::mesh::{Grid, l2_norm, moduli, solve};
 
 #[test]
@@ -87,34 +88,6 @@ fn the_manufactured_solution_is_recovered_at_f32() {
     );
 }
 
-/// The bound on `|U - W| / U` that the solve's stopping rule implies at `f32`.
-///
-/// Every constrained displacement is zero, and on the free rows
-/// `internal_forces` evaluates `K u` with the operations Athena's operator
-/// applies, so `2 (U - W) = -u . d` with `d = b - fl(K u)`. Athena accepts a
-/// solve only when its computed `|fl(b - fl(K u))|_2` is at most `threshold`.
-/// The computed norm of `n` entries and the componentwise subtraction each
-/// carry a relative error, together at most `gamma_(n+1)` (Higham, ch. 3,
-/// recalled), so `|d|_2 <= threshold / (1 - gamma_(n+1))`. Cauchy-Schwarz
-/// then gives `|U - W| / U = |u . d| / (u . K u) <= |u|_2 |d|_2 / (2 U)`.
-///
-/// The dot products are formed in `f64` from exact products, so their rounding
-/// (about `n 2^-53` relative to `sum |u_i f_i|`) is not included.
-fn energy_imbalance_bound(displacement: &[f32], threshold: f32, strain_energy: f64) -> f64 {
-    let terms = f64::from(
-        u32::try_from(displacement.len() + 1)
-            .expect("invariant: the fixture is a few hundred dofs"),
-    );
-    let unit_roundoff = f64::from(f32::EPSILON) / 2.0;
-    let gamma = terms * unit_roundoff / (1.0 - terms * unit_roundoff);
-    let norm = displacement
-        .iter()
-        .map(|value| f64::from(*value).powi(2))
-        .sum::<f64>()
-        .sqrt();
-    norm * f64::from(threshold) / ((1.0 - gamma) * 2.0 * strain_energy)
-}
-
 #[test]
 fn strain_energy_equals_external_work_at_f32() {
     // A conservation identity rather than a limit statement, so it transfers
@@ -157,30 +130,21 @@ fn strain_energy_equals_external_work_at_f32() {
     let mut internal = vec![0.0_f32; nodes.len() * 2];
     mesh.internal_forces(&material, &displacement, &mut internal)
         .expect("well-shaped");
-    // Accumulated in f64: the identity is a property of the f32 solve, but
-    // summing its terms in f32 would add the reduction's own error to the
-    // difference being measured and report it as a violation.
-    let strain_energy: f64 = displacement
+    let constrained: Vec<usize> = prescribed
         .iter()
-        .zip(internal.iter())
-        .map(|(u, f)| f64::from(*u) * f64::from(*f))
-        .sum::<f64>()
-        / 2.0;
-    let external_work: f64 = displacement
-        .iter()
-        .zip(external.iter())
-        .map(|(u, f)| f64::from(*u) * f64::from(*f))
-        .sum::<f64>()
-        / 2.0;
+        .map(PrescribedDisplacement::degree_of_freedom::<2>)
+        .collect();
+    let imbalance =
+        energy_imbalance_bound(&displacement, &internal, &external, threshold, &constrained);
 
-    assert!(strain_energy > 0.0, "the body stored no energy");
-    // The stopping rule bounds the difference, but only to the residual
-    // floor's size, which at `f32` is a loose bound on a much smaller error.
-    let relative = (strain_energy - external_work).abs() / strain_energy;
-    let bound = energy_imbalance_bound(&displacement, threshold, strain_energy);
+    assert!(imbalance.strain_energy > 0.0, "the body stored no energy");
+    let relative = imbalance.relative();
     assert!(
-        relative <= bound,
-        "at f32, strain energy {strain_energy:.6e} and external work {external_work:.6e} differ \
-         by {relative:.3e} relative, above the {bound:.3e} the solve's threshold allows"
+        relative <= imbalance.bound,
+        "at f32, strain energy {:.6e} and external work {:.6e} differ by {relative:.3e} \
+         relative, above the {:.3e} the solve's threshold allows",
+        imbalance.strain_energy,
+        imbalance.external_work,
+        imbalance.bound
     );
 }
