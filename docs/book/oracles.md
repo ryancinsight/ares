@@ -181,6 +181,11 @@ deflection while satisfying this identity to within `|u . r| / (u . K u)`, set b
 the residual `r` the solve stopped at; a defect in assembly or in the
 constrained operator breaks it at any resolution.
 
+The asserted bound is derived, not tuned: Cauchy-Schwarz on `u . r` and the
+threshold the solve met, plus the dot products' own rounding, over `u . K u`.
+The derivation is in the rustdoc of `energy_imbalance_bound`, shared by the
+`f64` and `f32` runs; a value test fails when any of its terms is dropped.
+
 ## Scalar generality
 
 The accuracy and identity oracles run at `f32` as well as `f64`, which is what
