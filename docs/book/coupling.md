@@ -78,7 +78,9 @@ identity is the only test that fails.
 
 The two sides are computed by routes sharing no arithmetic — a facet integral
 over the traction exchange against a stiffness assembly over every cell in the
-mesh — so their agreement is evidence rather than a restatement.
+mesh — so their agreement is evidence rather than a restatement. The tests
+assert the gap against a derived bound, not a tuned constant: the residual
+threshold the solve met, plus the rounding of each route (`work_balance_bound`).
 
 ## Conformity
 
