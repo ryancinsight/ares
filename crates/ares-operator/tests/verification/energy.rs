@@ -125,3 +125,32 @@ fn strain_energy_equals_external_work() {
         imbalance.bound
     );
 }
+
+#[test]
+fn a_displacement_moved_off_the_solution_exceeds_the_bound() {
+    // Moving free dof `i` by `delta` changes `u . (K u - f)` to first order by
+    // `delta f_i`, so `delta = 4 bound S / f_i` puts the relative gap near four
+    // times the bound. The shift scales with the bound, so this shows that the
+    // measured gap responds to a state off the solution; it does not show that
+    // the bound is tight.
+    let strip = Strip::solved();
+    let solved = strip.imbalance(&strip.displacement);
+    let internal = strip.internal_forces(&strip.displacement);
+    let (dof, force) = internal
+        .iter()
+        .enumerate()
+        .filter(|(dof, _)| !strip.constrained.contains(dof))
+        .max_by(|(_, a), (_, b)| a.abs().total_cmp(&b.abs()))
+        .expect("the strip has free degrees of freedom");
+
+    let mut moved = strip.displacement.clone();
+    moved[dof] += 4.0 * solved.bound * (2.0 * solved.strain_energy) / force;
+    let off = strip.imbalance(&moved);
+
+    assert!(
+        off.relative() > off.bound,
+        "a displacement moved off the solution still meets the bound: gap {:.3e}, bound {:.3e}",
+        off.relative(),
+        off.bound
+    );
+}

@@ -14,11 +14,14 @@ const D: usize = 2;
 ///
 /// Every term of [`work_balance_bound`] is a sum of non-negative products, so
 /// its evaluation errs by at most `gamma_k` of the term for `k` the roundings
-/// on its longest path: `n + 5` for the solver term (squares and sums, root,
-/// product, the gamma term's three roundings and the quotient), `F D + 8` for
-/// the facet terms and `n + 3` for the strain term. The sum and the quotient
-/// by the work add two more. Counting `n + F D + 16` over-counts every path,
-/// which is valid because `gamma_k` increases with `k`.
+/// on its longest path: `n + 7` through the solver term (squares and sums,
+/// root, product by the threshold, the difference `1 - gamma` and the quotient
+/// by it, the two sums and the quotient by the work) and `F D + 8` through the
+/// facet terms to the same sums and quotient; the strain term's path is
+/// shorter. The measured gap adds a subtraction and a quotient and the
+/// margin's own subtraction and quotient two more, so `k + 4` suffices:
+/// `n + 11` and `F D + 12`. Counting `n + F D + 16` over-counts both, which is
+/// valid because `gamma_k` increases with `k`.
 const EVALUATION_ROUNDINGS: usize = 16;
 
 /// What the bound reads from one coupling step.

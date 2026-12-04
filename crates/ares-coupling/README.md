@@ -106,9 +106,9 @@ With traction constant per facet and displacement linear over it, the facet
 integral equals `sum u_a . f_a` over the consistent nodal load, so the identity
 holds at any resolution up to the solve's residual and the rounding of the two
 routes: the test `interface_work_equals_the_strain_energy` asserts a relative
-difference below the bound that the solve's threshold, `|u|`, the facet work
-and the strain energy imply. The derivation is the rustdoc of `work_balance_bound`
-in the test crate.
+difference below the bound that the solve's threshold, `|u|`, the facet work,
+the assembled load and the strain energy imply. The derivation is the rustdoc
+of `work_balance_bound` in the test crate.
 
 ## Licence
 
