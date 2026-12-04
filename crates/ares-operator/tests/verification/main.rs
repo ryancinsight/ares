@@ -30,6 +30,7 @@
     reason = "grid indices and division counts become the reals of a mesh coordinate or a refinement ratio, all far inside f64's exact-integer range. The f64-to-f32 narrowing builds the f32 fixtures from the f64 ones, which is the point of the scalar-generality oracle rather than an accident."
 )]
 
+mod balance;
 mod cylinder;
 mod energy;
 mod mesh;

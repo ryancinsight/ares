@@ -18,81 +18,110 @@
 //! the energy is computed from.
 
 use ares::{PrescribedDisplacement, SimplexMesh, TractionBoundary, TractionFacet};
+use proteus::IsotropicModuli;
 
+use super::balance::{EnergyImbalance, energy_imbalance_bound};
 use super::mesh::{Grid, moduli, solve};
+
+/// The clamped strip pulled at its far edge, solved to the residual floor.
+struct Strip {
+    grid: Grid,
+    material: IsotropicModuli<f64>,
+    external: Vec<f64>,
+    constrained: Vec<usize>,
+    displacement: Vec<f64>,
+    threshold: f64,
+}
+
+impl Strip {
+    fn solved() -> Self {
+        let grid = Grid::new(2.0, 1.0, 6, 3);
+        let mesh = SimplexMesh::try_new(&grid.nodes, &grid.cells).expect("valid grid");
+        let material = moduli(200e9, 0.3);
+
+        // Clamp x = 0, pull the far edge in +x and +y at once so the field is
+        // not a pure extension.
+        let mut prescribed = Vec::new();
+        for row in 0..=grid.rows {
+            let node = grid.node_index(0, row);
+            prescribed.push(PrescribedDisplacement::new(node, 0, 0.0));
+            prescribed.push(PrescribedDisplacement::new(node, 1, 0.0));
+        }
+
+        let mut facets = Vec::new();
+        for row in 0..grid.rows {
+            facets.push(TractionFacet::new(
+                [
+                    grid.node_index(grid.columns, row),
+                    grid.node_index(grid.columns, row + 1),
+                ],
+                [4.0e6_f64, 1.5e6],
+            ));
+        }
+        let boundary = TractionBoundary::try_new(&facets, &grid.nodes).expect("valid facets");
+        let mut external = vec![0.0_f64; grid.degrees_of_freedom()];
+        boundary
+            .add_consistent_loads(&mut external)
+            .expect("well-shaped");
+
+        let (displacement, threshold) = solve(&mesh, material, &prescribed, &external);
+        let constrained = prescribed
+            .iter()
+            .map(PrescribedDisplacement::degree_of_freedom::<2>)
+            .collect();
+        Self {
+            grid,
+            material,
+            external,
+            constrained,
+            displacement,
+            threshold,
+        }
+    }
+
+    /// `K u` from the unconstrained operator: the stored energy is a property
+    /// of the body, not of how it was held.
+    fn internal_forces(&self, displacement: &[f64]) -> Vec<f64> {
+        let mesh = SimplexMesh::try_new(&self.grid.nodes, &self.grid.cells).expect("valid grid");
+        let mut internal = vec![0.0_f64; self.grid.degrees_of_freedom()];
+        mesh.internal_forces(&self.material, displacement, &mut internal)
+            .expect("well-shaped");
+        internal
+    }
+
+    /// `U = (1/2) u . K u` and `W = (1/2) u . f_ext` at `displacement`, with
+    /// the bound the solve's threshold puts on their gap. Clamped nodes did
+    /// not move, so their reactions do no work: a rigid support.
+    fn imbalance(&self, displacement: &[f64]) -> EnergyImbalance<f64> {
+        energy_imbalance_bound(
+            displacement,
+            &self.internal_forces(displacement),
+            &self.external,
+            self.threshold,
+            &self.constrained,
+        )
+    }
+}
 
 #[test]
 fn strain_energy_equals_external_work() {
-    let grid = Grid::new(2.0, 1.0, 6, 3);
-    let mesh = SimplexMesh::try_new(&grid.nodes, &grid.cells).expect("valid grid");
-    let material = moduli(200e9, 0.3);
-
-    // Clamp x = 0, pull the far edge in +x and +y at once so the field is not
-    // a pure extension.
-    let mut prescribed = Vec::new();
-    for row in 0..=grid.rows {
-        let node = grid.node_index(0, row);
-        prescribed.push(PrescribedDisplacement::new(node, 0, 0.0));
-        prescribed.push(PrescribedDisplacement::new(node, 1, 0.0));
-    }
-
-    let mut facets = Vec::new();
-    for row in 0..grid.rows {
-        facets.push(TractionFacet::new(
-            [
-                grid.node_index(grid.columns, row),
-                grid.node_index(grid.columns, row + 1),
-            ],
-            [4.0e6_f64, 1.5e6],
-        ));
-    }
-    let boundary = TractionBoundary::try_new(&facets, &grid.nodes).expect("valid facets");
-    let mut external = vec![0.0_f64; grid.degrees_of_freedom()];
-    boundary
-        .add_consistent_loads(&mut external)
-        .expect("well-shaped");
-
-    let displacement = solve(&mesh, material, &prescribed, &external).0;
-
-    // U = (1/2) u . K u, from the unconstrained operator: the stored energy is
-    // a property of the body, not of how it was held.
-    let mut internal = vec![0.0_f64; grid.degrees_of_freedom()];
-    mesh.internal_forces(&material, &displacement, &mut internal)
-        .expect("well-shaped");
-    let strain_energy: f64 = displacement
-        .iter()
-        .zip(internal.iter())
-        .map(|(u, f)| u * f)
-        .sum::<f64>()
-        / 2.0;
-
-    // W = (1/2) u . f_ext. The constrained nodes contribute nothing because
-    // they did not move, so the reactions there do no work — which is the
-    // physical content of a rigid support.
-    let external_work: f64 = displacement
-        .iter()
-        .zip(external.iter())
-        .map(|(u, f)| u * f)
-        .sum::<f64>()
-        / 2.0;
+    let strip = Strip::solved();
+    let imbalance = strip.imbalance(&strip.displacement);
 
     assert!(
-        strain_energy > 0.0,
+        imbalance.strain_energy > 0.0,
         "the body stored no energy, so this identity is being satisfied trivially"
     );
-    // The bound is the solver's, not the discretisation's. Every constrained
-    // displacement is zero, so on the computed `u` the two sides differ by
-    // `2 (U - W) = u . (K u - f) = -u . r`, with `r` the residual Athena
-    // recomputed when it accepted the solve (`b - K u` on the free rows, by the
-    // operations `internal_forces` applies), giving `|U - W| / U = |u . r| /
-    // (u . K u) <= |u| |r| / (u . K u)` by Cauchy-Schwarz. The solve's
-    // threshold, the operator's residual floor, bounds that computed `|r|`; on
-    // this mesh the right side evaluates to about 7e-12 (measured: `|u| =
-    // 5.9e-4`, threshold `4.9e-6`, `u . K u = 435`), below the asserted `1e-9`.
-    let relative = (strain_energy - external_work).abs() / strain_energy;
+    // The bound is the solver's, not the discretisation's: the solve's
+    // threshold limits the residual that `u . (K u - f)` measures, and
+    // `energy_imbalance_bound` derives the gap from it.
+    let relative = imbalance.relative();
     assert!(
-        relative < 1e-9,
-        "strain energy {strain_energy:.6e} and external work {external_work:.6e} differ by \
-         {relative:.3e} relative, above the residual bound"
+        relative <= imbalance.bound,
+        "strain energy {:.6e} and external work {:.6e} differ by {relative:.3e} relative, above \
+         the {:.3e} the solve's threshold allows",
+        imbalance.strain_energy,
+        imbalance.external_work,
+        imbalance.bound
     );
 }
