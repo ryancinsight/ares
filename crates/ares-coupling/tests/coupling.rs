@@ -44,8 +44,10 @@ use harmonia::{
 };
 use horae::time::{Instant, StepSize};
 
+mod balance;
 mod fixture;
 
+use balance::assert_work_equals_twice_energy;
 use fixture::{Fixture, moduli};
 
 /// Iteration budget of one coupling solve; the fixtures have at most 90
@@ -63,7 +65,7 @@ const SOLVE_BUDGET: usize = 20_000;
 /// `the_estimate_tolerance_is_the_square_root_of_the_epsilon` pins it.
 const ESTIMATE_TOLERANCE: f64 = 1.490_116_119_384_765_6e-8;
 
-/// Run one coupling step and return `(partition, state, traction)`.
+/// Run one coupling step and return `(partition, state, traction, threshold)`.
 ///
 /// Solves twice. The first solve only locates `u` for
 /// [`ConstrainedStiffness::residual_floor`], so its [`ESTIMATE_TOLERANCE`]
@@ -71,7 +73,7 @@ const ESTIMATE_TOLERANCE: f64 = 1.490_116_119_384_765_6e-8;
 fn couple(
     fixture: &Fixture,
     traction_per_facet: [f64; 2],
-) -> (StructuralPartition<'_, f64, 2, 3>, Vec<f64>, Vec<f64>) {
+) -> (StructuralPartition<'_, f64, 2, 3>, Vec<f64>, Vec<f64>, f64) {
     let mesh = SimplexMesh::try_new(&fixture.nodes, &fixture.cells).expect("valid mesh");
     let conditions =
         DirichletConditions::try_new(&fixture.clamped, mesh.node_count()).expect("valid");
@@ -104,7 +106,7 @@ fn couple(
     coupled
         .solve_for_traction(&mut state, &traction)
         .expect("the coupling step solves");
-    (coupled, state, traction)
+    (coupled, state, traction, threshold)
 }
 
 #[test]
@@ -115,29 +117,31 @@ fn the_estimate_tolerance_is_the_square_root_of_the_epsilon() {
     assert_eq!(ESTIMATE_TOLERANCE * ESTIMATE_TOLERANCE, f64::EPSILON);
 }
 
+/// Relative scaling of a converged state in the rejection test below.
+///
+/// Scaling by `1 + e` scales `W` by `1 + e` and `2 U` by `(1 + e)^2`, so the
+/// relative gap is `e`, far above the derived bound (about `7e-12` here) and
+/// small enough to keep the state linear in its own scale. It is `2^-20`, exact
+/// in binary.
+const OFF_SOLUTION_SCALE: f64 = 1.0 / 1_048_576.0;
+
+#[test]
+#[should_panic(expected = "violate W = 2U")]
+fn a_state_off_the_solution_breaks_the_work_balance() {
+    let fixture = Fixture::new(6, 3);
+    let (partition, state, traction, threshold) = couple(&fixture, [3.0e6, 1.2e6]);
+    let scaled: Vec<f64> = state
+        .iter()
+        .map(|u| u * (1.0 + OFF_SOLUTION_SCALE))
+        .collect();
+    assert_work_equals_twice_energy(&fixture, &partition, &scaled, &traction, threshold);
+}
+
 #[test]
 fn interface_work_equals_the_strain_energy() {
     let fixture = Fixture::new(6, 3);
-    let (partition, state, traction) = couple(&fixture, [3.0e6, 1.2e6]);
-
-    let work = partition
-        .interface_work(&traction, &state)
-        .expect("well-shaped");
-    let energy = partition.strain_energy(&state).expect("well-shaped");
-
-    assert!(
-        energy > 0.0,
-        "the structure stored no energy, so the identity is satisfied trivially"
-    );
-    // The traction does work `integral(t . u)`; the structure stores half of
-    // it as strain energy, the other half being the work of the linear
-    // response. `W = 2 U` for a linear elastic static solve.
-    let relative = (work - 2.0 * energy).abs() / work.abs();
-    assert!(
-        relative < 1e-9,
-        "interface work {work:.6e} and strain energy {energy:.6e} violate W = 2U by \
-         {relative:.3e} relative"
-    );
+    let (partition, state, traction, threshold) = couple(&fixture, [3.0e6, 1.2e6]);
+    assert_work_equals_twice_energy(&fixture, &partition, &state, &traction, threshold);
 }
 
 /// Prescribed traction boundary for the one-way structural window.
@@ -214,7 +218,7 @@ fn structural_window_replays_after_rejection_and_preserves_interface_work() {
 
     let fixture = Fixture::new(6, 3);
     let traction = [3.0e6, 1.2e6];
-    let (structure, reference, expected_traction) = couple(&fixture, traction);
+    let (structure, reference, expected_traction, threshold) = couple(&fixture, traction);
     let boundary = PrescribedTraction {
         input_dimension: structure.output_dimension(),
         traction,
@@ -285,14 +289,13 @@ fn structural_window_replays_after_rejection_and_preserves_interface_work() {
         .export(&structural_state, &mut exported)
         .expect("valid interface");
     assert_eq!(boundary_input, exported);
-    let work = structure
-        .interface_work(&structural_input, &structural_state)
-        .expect("valid traction");
-    let energy = structure
-        .strain_energy(&structural_state)
-        .expect("valid state");
-    assert!(energy > 0.0);
-    assert!((work - 2.0 * energy).abs() / work.abs() < 1e-9);
+    assert_work_equals_twice_energy(
+        &fixture,
+        &structure,
+        &structural_state,
+        &structural_input,
+        threshold,
+    );
 }
 
 #[test]
@@ -300,7 +303,7 @@ fn a_zero_traction_produces_exactly_zero_displacement() {
     // The coupling must add no loading of its own. A spurious constant would
     // be invisible against a real traction and dominate a small one.
     let fixture = Fixture::new(4, 2);
-    let (_, state, _) = couple(&fixture, [0.0, 0.0]);
+    let (_, state, _, _) = couple(&fixture, [0.0, 0.0]);
     for (dof, value) in state.iter().enumerate() {
         assert_eq!(*value, 0.0, "dof {dof} moved under zero traction");
     }
@@ -309,7 +312,7 @@ fn a_zero_traction_produces_exactly_zero_displacement() {
 #[test]
 fn the_exported_displacement_matches_the_interface_nodes() {
     let fixture = Fixture::new(4, 2);
-    let (partition, state, _) = couple(&fixture, [2.0e6, 0.0]);
+    let (partition, state, _, _) = couple(&fixture, [2.0e6, 0.0]);
 
     let mut exported = vec![0.0_f64; partition.output_dimension()];
     partition
@@ -379,7 +382,7 @@ fn a_uniform_normal_traction_extends_the_strip() {
     // a bar in plane strain to within the discretisation.
     let fixture = Fixture::new(8, 4);
     let pressure = 1.0e6_f64;
-    let (partition, state, _) = couple(&fixture, [pressure, 0.0]);
+    let (partition, state, _, _) = couple(&fixture, [pressure, 0.0]);
     let mut exported = vec![0.0_f64; partition.output_dimension()];
     partition
         .export(&state, &mut exported)
