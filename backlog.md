@@ -19,6 +19,7 @@
 - [patch] Ares and Athena Leto share the crates.io Leto and Leto Ops 0.52
   identities. Ares, Harmonia, and its Athena adapter share Athena Core from the
   same Git workspace. The locked suite passes 125 tests (CI run 46058838989).
+  The current registry lock is checked by CI’s Harmonia cohort step, which rejects a planted second Athena Core version.
 
 Open items in priority order. The meta item
 `ATLAS-ARES-PROMOTION-2026-09-03` (atlas `backlog.md#ares-promotion`) owns
