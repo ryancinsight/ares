@@ -42,7 +42,8 @@ impl<T: RealField, const D: usize, const N: usize> SimplexMesh<'_, T, D, N> {
     /// # Errors
     ///
     /// Returns [`MisshapedField`] when any buffer's length is not
-    /// [`degrees_of_freedom`](SimplexMesh::degrees_of_freedom).
+    /// [`degrees_of_freedom`](SimplexMesh::degrees_of_freedom) or a Dirichlet
+    /// condition names a node outside the mesh.
     pub fn constrained_action(
         &self,
         moduli: &IsotropicModuli<T>,
@@ -52,6 +53,14 @@ impl<T: RealField, const D: usize, const N: usize> SimplexMesh<'_, T, D, N> {
         scratch: &mut [Length<T>],
     ) -> Result<(), MisshapedField> {
         let expected = self.degrees_of_freedom();
+        if let Some(last) = conditions.prescribed().last()
+            && last.node().get() >= self.node_count()
+        {
+            return Err(MisshapedField::ConditionOutOfRange {
+                node: last.node().get(),
+                nodes: self.node_count(),
+            });
+        }
         if scratch.len() != expected {
             return Err(MisshapedField::Scratch {
                 expected,
@@ -95,7 +104,8 @@ impl<T: RealField, const D: usize, const N: usize> SimplexMesh<'_, T, D, N> {
     /// # Errors
     ///
     /// Returns [`MisshapedField`] when any buffer's length is not
-    /// [`degrees_of_freedom`](SimplexMesh::degrees_of_freedom).
+    /// [`degrees_of_freedom`](SimplexMesh::degrees_of_freedom) or a Dirichlet
+    /// condition names a node outside the mesh.
     pub fn constrained_load(
         &self,
         moduli: &IsotropicModuli<T>,
@@ -105,6 +115,14 @@ impl<T: RealField, const D: usize, const N: usize> SimplexMesh<'_, T, D, N> {
         scratch: &mut [Length<T>],
     ) -> Result<(), MisshapedField> {
         let expected = self.degrees_of_freedom();
+        if let Some(last) = conditions.prescribed().last()
+            && last.node().get() >= self.node_count()
+        {
+            return Err(MisshapedField::ConditionOutOfRange {
+                node: last.node().get(),
+                nodes: self.node_count(),
+            });
+        }
         if scratch.len() != expected {
             return Err(MisshapedField::Scratch {
                 expected,

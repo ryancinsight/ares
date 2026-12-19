@@ -1,6 +1,6 @@
 //! The constrained stiffness as an Athena [`LinearOperator`].
 use aequitas::systems::si::quantities::{Force, Length};
-use ares::{DirichletConditions, SimplexMesh};
+use ares::{DirichletConditions, MisshapedField, SimplexMesh};
 use athena_core::LinearOperator;
 use athena_leto::{LetoBackend, LetoBackendError};
 use eunomia::{NumericElement, RealField};
@@ -37,9 +37,11 @@ pub struct ConstrainedStiffness<'system, T, const D: usize, const N: usize> {
 impl<'system, T: RealField, const D: usize, const N: usize> ConstrainedStiffness<'system, T, D, N> {
     /// Build the operator for a mesh, material, and condition set.
     ///
-    /// Allocates the scratch buffer once. The mesh and conditions were already
-    /// validated against each other by their own constructors, so this cannot
-    /// fail.
+    /// Allocates the scratch buffer once. `DirichletConditions::try_new`
+    /// checks conditions against a bare node count rather than binding them to
+    /// `mesh` (deferred to the next major version for `SemVer` compatibility;
+    /// see #125), so [`load`](Self::load) and [`LinearOperator::apply`] reject
+    /// out-of-range conditions at runtime rather than silently dropping them.
     #[must_use]
     pub fn new(
         mesh: SimplexMesh<'system, T, D, N>,
@@ -86,7 +88,8 @@ impl<'system, T: RealField, const D: usize, const N: usize> ConstrainedStiffness
     /// # Errors
     ///
     /// Returns [`LetoBackendError::LengthMismatch`] when the load lengths do
-    /// not match the mesh.
+    /// not match the mesh or a Dirichlet condition names a node outside the
+    /// mesh.
     pub fn load(
         &self,
         external: &[Force<T>],
@@ -101,10 +104,29 @@ impl<'system, T: RealField, const D: usize, const N: usize> ConstrainedStiffness
                 right_hand_side,
                 &mut scratch,
             )
-            .map_err(|_| LetoBackendError::LengthMismatch {
-                left: self.mesh.degrees_of_freedom(),
-                right: external.len().min(right_hand_side.len()),
-            })
+            .map_err(|error| misshaped_to_leto(error, self.mesh.degrees_of_freedom()))
+    }
+}
+
+fn misshaped_to_leto(error: MisshapedField, expected_dofs: usize) -> LetoBackendError {
+    match error {
+        MisshapedField::Displacement { expected, found }
+        | MisshapedField::Force { expected, found }
+        | MisshapedField::Load { expected, found }
+        | MisshapedField::Scratch { expected, found } => LetoBackendError::LengthMismatch {
+            left: expected,
+            right: found,
+        },
+        MisshapedField::ConditionOutOfRange { node, nodes } => LetoBackendError::LengthMismatch {
+            left: nodes,
+            right: node.saturating_add(1),
+        },
+        // Unreachable for current `MisshapedField` variants; kept panic-free for
+        // `#[non_exhaustive]` forward compatibility.
+        _ => LetoBackendError::LengthMismatch {
+            left: expected_dofs,
+            right: 0,
+        },
     }
 }
 
@@ -135,10 +157,17 @@ impl<T: RealScalar + RealField, const D: usize, const N: usize> LinearOperator<L
         // forbids unsafe, so the typed assembly borrows these reused buffers.
         // The copy is the seam; the element kernel still gathers base values
         // once per cell.
-        if input.len() != self.mesh.degrees_of_freedom() || output.len() != input.len() {
+        let expected = self.mesh.degrees_of_freedom();
+        if input.len() != expected {
             return Err(LetoBackendError::LengthMismatch {
-                left: self.mesh.degrees_of_freedom(),
-                right: input.len().min(output.len()),
+                left: expected,
+                right: input.len(),
+            });
+        }
+        if output.len() != expected {
+            return Err(LetoBackendError::LengthMismatch {
+                left: expected,
+                right: output.len(),
             });
         }
         {
@@ -158,10 +187,7 @@ impl<T: RealScalar + RealField, const D: usize, const N: usize> LinearOperator<L
                 &mut image,
                 &mut scratch,
             )
-            .map_err(|_| LetoBackendError::LengthMismatch {
-                left: self.mesh.degrees_of_freedom(),
-                right: input.len(),
-            })?;
+            .map_err(|error| misshaped_to_leto(error, expected))?;
         for (slot, value) in output.iter_mut().zip(image.iter()) {
             *slot = value.into_base();
         }

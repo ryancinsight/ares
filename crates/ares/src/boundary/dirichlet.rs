@@ -143,6 +143,12 @@ pub struct DirichletConditions<'bc, T, const D: usize> {
 impl<'bc, T: RealField, const D: usize> DirichletConditions<'bc, T, D> {
     /// Validate conditions against a mesh of `node_count` nodes.
     ///
+    /// This constructor checks against a bare count rather than binding the
+    /// conditions to a `SimplexMesh` borrow (deferred to the next major
+    /// version to preserve `SemVer` compatibility in 0.4.x; see #125).
+    /// `SimplexMesh::constrained_action` and `SimplexMesh::constrained_load`
+    /// reject out-of-range conditions at runtime.
+    ///
     /// # Errors
     ///
     /// Returns [`InvalidConditions`] for a node or component outside the mesh,
@@ -168,7 +174,18 @@ impl<'bc, T: RealField, const D: usize> DirichletConditions<'bc, T, D> {
                     dimensions: D,
                 });
             }
-            let dof = condition.degree_of_freedom::<D>();
+            let Some(dof) = condition
+                .node
+                .get()
+                .checked_mul(D)
+                .and_then(|base| base.checked_add(condition.component.get()))
+            else {
+                return Err(InvalidConditions::NodeOutOfRange {
+                    position,
+                    node: condition.node.get(),
+                    nodes: node_count,
+                });
+            };
             if let Some(last) = previous
                 && dof <= last
             {
@@ -207,10 +224,17 @@ impl<'bc, T: RealField, const D: usize> DirichletConditions<'bc, T, D> {
 
     /// Zero the constrained entries of a field: the projection `P`.
     ///
-    /// Costs one pass over the conditions, not over the field.
+    /// Costs one pass over the conditions, not over the field. Debug-asserts
+    /// that every constrained degree of freedom lies inside `field`.
     pub fn project<F: FieldZero>(&self, field: &mut [F]) {
         for condition in self.prescribed {
-            if let Some(slot) = field.get_mut(condition.degree_of_freedom::<D>()) {
+            let dof = condition.degree_of_freedom::<D>();
+            debug_assert!(
+                dof < field.len(),
+                "Dirichlet condition dof {dof} exceeds field length {}",
+                field.len()
+            );
+            if let Some(slot) = field.get_mut(dof) {
                 *slot = F::zero();
             }
         }
@@ -220,10 +244,17 @@ impl<'bc, T: RealField, const D: usize> DirichletConditions<'bc, T, D> {
     ///
     /// The field is a displacement. A force slice is not a [`Length`] slice,
     /// so a prescribed displacement cannot be imposed on a load through this
-    /// method.
+    /// method. Debug-asserts that every constrained degree of freedom lies
+    /// inside `field`.
     pub fn impose(&self, field: &mut [Length<T>]) {
         for condition in self.prescribed {
-            if let Some(slot) = field.get_mut(condition.degree_of_freedom::<D>()) {
+            let dof = condition.degree_of_freedom::<D>();
+            debug_assert!(
+                dof < field.len(),
+                "Dirichlet condition dof {dof} exceeds field length {}",
+                field.len()
+            );
+            if let Some(slot) = field.get_mut(dof) {
                 *slot = condition.value;
             }
         }
@@ -234,10 +265,17 @@ impl<'bc, T: RealField, const D: usize> DirichletConditions<'bc, T, D> {
     /// Constrained rows of the operator are identity rows. Those entries of
     /// the mixed residual hold the displacement, in the displacement's base
     /// unit, so the Krylov vector stays one buffer. The free entries stay
-    /// forces. The bits written are the displacement's bits.
+    /// forces. The bits written are the displacement's bits. Debug-asserts
+    /// that every constrained degree of freedom lies inside `field`.
     pub fn impose_identity(&self, field: &mut [Force<T>]) {
         for condition in self.prescribed {
-            if let Some(slot) = field.get_mut(condition.degree_of_freedom::<D>()) {
+            let dof = condition.degree_of_freedom::<D>();
+            debug_assert!(
+                dof < field.len(),
+                "Dirichlet condition dof {dof} exceeds field length {}",
+                field.len()
+            );
+            if let Some(slot) = field.get_mut(dof) {
                 *slot = Force::from_base(condition.value.into_base());
             }
         }
@@ -246,10 +284,17 @@ impl<'bc, T: RealField, const D: usize> DirichletConditions<'bc, T, D> {
     /// Copy the constrained entries of a displacement into a force buffer.
     ///
     /// Same identity-row convention as [`impose_identity`](Self::impose_identity):
-    /// the stored bits are the source displacement's base value.
+    /// the stored bits are the source displacement's base value. Debug-asserts
+    /// that every constrained degree of freedom lies inside both slices.
     pub fn carry_identity(&self, source: &[Length<T>], target: &mut [Force<T>]) {
         for condition in self.prescribed {
             let dof = condition.degree_of_freedom::<D>();
+            debug_assert!(
+                dof < source.len() && dof < target.len(),
+                "Dirichlet condition dof {dof} exceeds source length {} or target length {}",
+                source.len(),
+                target.len()
+            );
             if let Some(value) = source.get(dof)
                 && let Some(slot) = target.get_mut(dof)
             {
@@ -263,10 +308,17 @@ impl<'bc, T: RealField, const D: usize> DirichletConditions<'bc, T, D> {
     /// The identity rows of the constrained operator: the constrained part of
     /// the output is the constrained part of the input, so those rows read
     /// `u_c = u_c` and the operator stays symmetric and positive definite on
-    /// the whole space rather than only on the free subspace.
+    /// the whole space rather than only on the free subspace. Debug-asserts
+    /// that every constrained degree of freedom lies inside both slices.
     pub fn carry<F: Copy>(&self, source: &[F], target: &mut [F]) {
         for condition in self.prescribed {
             let dof = condition.degree_of_freedom::<D>();
+            debug_assert!(
+                dof < source.len() && dof < target.len(),
+                "Dirichlet condition dof {dof} exceeds source length {} or target length {}",
+                source.len(),
+                target.len()
+            );
             if let Some(value) = source.get(dof)
                 && let Some(slot) = target.get_mut(dof)
             {

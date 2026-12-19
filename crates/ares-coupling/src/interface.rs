@@ -74,11 +74,12 @@ impl<'mesh, const D: usize> StructuralInterface<'mesh, D> {
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidInterface`] when the interface is not conforming: a
-    /// node outside the mesh, a duplicate in the exchange ordering, or a facet
-    /// naming a node the interface does not carry. Phase 0 requires a
-    /// conforming interface (atlas ADR 0059), so a non-conforming one is
-    /// rejected here rather than silently transferred — the failure the
+    /// Returns [`InvalidInterface`] when the interface is not conforming or
+    /// carries a collapsed/non-finite facet: a node outside the mesh, a
+    /// duplicate in the exchange ordering, a facet naming a node the interface
+    /// does not carry, or a facet with zero or non-finite measure. Phase 0
+    /// requires a conforming interface (atlas ADR 0059), so a non-conforming
+    /// one is rejected here rather than silently transferred — the failure the
     /// conformity oracle exists to force.
     ///
     /// # Panics
@@ -124,6 +125,17 @@ impl<'mesh, const D: usize> StructuralInterface<'mesh, D> {
                         node: *node,
                     });
                 }
+            }
+            let mut coordinates = [[Length::from_base(<T as NumericElement>::ZERO); D]; D];
+            for (slot, node) in coordinates.iter_mut().zip(connectivity.iter()) {
+                *slot = mesh.nodes()[*node];
+            }
+            let measure = ares::boundary::facet_measure_base(&coordinates);
+            if !measure.is_finite() {
+                return Err(InvalidInterface::NonFiniteFacet { facet });
+            }
+            if measure <= <T as NumericElement>::ZERO {
+                return Err(InvalidInterface::DegenerateFacet { facet });
             }
         }
 
@@ -211,10 +223,10 @@ impl<'mesh, const D: usize> StructuralInterface<'mesh, D> {
             });
         }
         let (nodal_out, _) = out.as_chunks_mut::<D>();
-        for (slot, node) in nodal_out.iter_mut().zip(self.nodes.iter()) {
+        for (position, (slot, node)) in nodal_out.iter_mut().zip(self.nodes.iter()).enumerate() {
             let Some(value) = nodal_state.get(*node) else {
                 return Err(InvalidInterface::NodeOutOfRange {
-                    position: *node,
+                    position,
                     node: *node,
                     nodes: nodal_state.len(),
                 });
@@ -234,7 +246,9 @@ impl<'mesh, const D: usize> StructuralInterface<'mesh, D> {
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidInterface::MisshapedExchange`] on a length mismatch.
+    /// Returns [`InvalidInterface::MisshapedExchange`] on a length mismatch
+    /// and [`InvalidInterface::NodeOutOfRange`] when `mesh` lacks an interface
+    /// node.
     pub fn interface_work<T: RealField, const N: usize>(
         &self,
         mesh: &SimplexMesh<'_, T, D, N>,
@@ -245,6 +259,13 @@ impl<'mesh, const D: usize> StructuralInterface<'mesh, D> {
             return Err(InvalidInterface::MisshapedExchange {
                 expected: self.input_dimension(),
                 found: traction.len(),
+            });
+        }
+        let expected_state = mesh.degrees_of_freedom();
+        if state.len() != expected_state {
+            return Err(InvalidInterface::MisshapedExchange {
+                expected: expected_state,
+                found: state.len(),
             });
         }
         let (nodal_state, _) = state.as_chunks::<D>();
@@ -258,8 +279,22 @@ impl<'mesh, const D: usize> StructuralInterface<'mesh, D> {
         let mut work = <T as NumericElement>::ZERO;
         for (connectivity, value) in self.facets.iter().zip(per_facet.iter()) {
             let mut coordinates = [[Length::from_base(<T as NumericElement>::ZERO); D]; D];
-            for (slot, node) in coordinates.iter_mut().zip(connectivity.iter()) {
-                *slot = mesh.nodes()[*node];
+            for (slot, (local_pos, node)) in
+                coordinates.iter_mut().zip(connectivity.iter().enumerate())
+            {
+                let Some(coord) = mesh.nodes().get(*node) else {
+                    let position = self
+                        .nodes
+                        .iter()
+                        .position(|entry| entry == node)
+                        .unwrap_or(local_pos);
+                    return Err(InvalidInterface::NodeOutOfRange {
+                        position,
+                        node: *node,
+                        nodes: mesh.node_count(),
+                    });
+                };
+                *slot = *coord;
             }
             let measure = ares::boundary::facet_measure_base(&coordinates);
 
@@ -322,6 +357,16 @@ pub enum InvalidInterface {
         /// Entries supplied.
         found: usize,
     },
+    /// A facet has no measure, so it would transfer no load.
+    DegenerateFacet {
+        /// Offending facet.
+        facet: usize,
+    },
+    /// A facet's measure is not finite.
+    NonFiniteFacet {
+        /// Offending facet.
+        facet: usize,
+    },
 }
 
 impl core::fmt::Display for InvalidInterface {
@@ -349,6 +394,12 @@ impl core::fmt::Display for InvalidInterface {
                 formatter,
                 "facet {facet} position {position} names node {node}, which is not on the interface"
             ),
+            Self::DegenerateFacet { facet } => {
+                write!(formatter, "facet {facet} has no measure")
+            }
+            Self::NonFiniteFacet { facet } => {
+                write!(formatter, "facet {facet} has a measure that is not finite")
+            }
             Self::MisshapedExchange { expected, found } => write!(
                 formatter,
                 "the exchange buffer has {found} entries, but the interface expects {expected}"

@@ -304,3 +304,107 @@ fn coincident_nodes_cannot_zero_a_traction() {
     assert_coincident_nodes_cannot_zero_a_traction::<f32>();
     assert_coincident_nodes_cannot_zero_a_traction::<f64>();
 }
+
+// ---------------------------------------------------------------------------
+// Slender facets, scaling safety, and higher-dimensional fallback (#129)
+// ---------------------------------------------------------------------------
+
+fn f64_cross_area(nodes: [[f64; 3]; 3]) -> f64 {
+    let a = [
+        nodes[1][0] - nodes[0][0],
+        nodes[1][1] - nodes[0][1],
+        nodes[1][2] - nodes[0][2],
+    ];
+    let b = [
+        nodes[2][0] - nodes[0][0],
+        nodes[2][1] - nodes[0][1],
+        nodes[2][2] - nodes[0][2],
+    ];
+    let cross = [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ];
+    0.5 * (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt()
+}
+
+fn rotated_slender_triangle(h: f64) -> [[f64; 3]; 3] {
+    let (c, s) = (0.6_f64, 0.8_f64);
+    let rotate = |[x, y, z]: [f64; 3]| [c * x + s * z, y, -s * x + c * z];
+    [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, h, 0.0]].map(rotate)
+}
+
+#[test]
+fn slender_rotated_three_dimensional_facets_stay_accurate_at_f32_and_f64() {
+    let permutations = [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ];
+    for h in [1.0e-3_f64, 1.0e-4_f64] {
+        let base_f64 = rotated_slender_triangle(h);
+        let nodes_f32 = base_f64.map(|p| p.map(|v| Length::from_base(v as f32)));
+        let rounded_f64 = nodes_f32.map(|p| p.map(|v| f64::from(v.into_base())));
+        let reference_f32 = f64_cross_area(rounded_f64);
+        let reference_f64 = f64_cross_area(base_f64);
+        let nodes_f64 = base_f64.map(metres);
+
+        let facet_f32 = [TractionFacet::new(
+            [0, 1, 2],
+            [Stress::from_base(1.0_f32); 3],
+        )];
+        assert!(TractionBoundary::try_new(&facet_f32, &nodes_f32).is_ok());
+
+        for perm in permutations {
+            let p_f32 = perm.map(|i| nodes_f32[i]);
+            let p_f64 = perm.map(|i| nodes_f64[i]);
+            let area_f32 = f64::from(ares::boundary::facet_measure(&p_f32).into_base());
+            let area_f64 = ares::boundary::facet_measure(&p_f64).into_base();
+            let relerr_f32 = (area_f32 - reference_f32).abs() / reference_f32;
+            let relerr_f64 = (area_f64 - reference_f64).abs() / reference_f64;
+            assert!(
+                relerr_f32 < 1.0e-5,
+                "h={h} perm={perm:?}: f32 area={area_f32} ref={reference_f32} relerr={relerr_f32}"
+            );
+            assert!(
+                relerr_f64 < 1.0e-14,
+                "h={h} perm={perm:?}: f64 area={area_f64} ref={reference_f64} relerr={relerr_f64}"
+            );
+        }
+    }
+}
+
+#[test]
+fn two_dimensional_facet_measure_avoids_squaring_overflow_and_underflow() {
+    let huge = [[0.0_f64, 0.0], [3.0e200, 4.0e200]].map(metres);
+    let huge_len = ares::boundary::facet_measure(&huge).into_base();
+    assert!((huge_len - 5.0e200).abs() <= 5.0e200 * f64::EPSILON * 4.0);
+
+    let tiny = [[0.0_f64, 0.0], [3.0e-200, 4.0e-200]].map(metres);
+    let tiny_len = ares::boundary::facet_measure(&tiny).into_base();
+    assert!((tiny_len - 5.0e-200).abs() <= 5.0e-200 * f64::EPSILON * 4.0);
+
+    let huge_f32 = [[0.0_f32, 0.0], [3.0e25, 4.0e25]].map(|p| p.map(Length::from_base));
+    let huge_f32_len = ares::boundary::facet_measure(&huge_f32).into_base();
+    assert!((huge_f32_len - 5.0e25_f32).abs() <= 5.0e25_f32 * f32::EPSILON * 4.0);
+
+    let tiny_f32 = [[0.0_f32, 0.0], [3.0e-25, 4.0e-25]].map(|p| p.map(Length::from_base));
+    let tiny_f32_len = ares::boundary::facet_measure(&tiny_f32).into_base();
+    assert!((tiny_f32_len - 5.0e-25_f32).abs() <= 5.0e-25_f32 * f32::EPSILON * 4.0);
+}
+
+#[test]
+fn four_dimensional_facet_measure_uses_modified_gram_schmidt() {
+    let nodes = [
+        [0.0_f64, 0.0, 0.0, 0.0],
+        [2.0, 0.0, 0.0, 0.0],
+        [0.0, 3.0, 0.0, 0.0],
+        [0.0, 0.0, 4.0, 0.0],
+    ]
+    .map(metres);
+    let measure = ares::boundary::facet_measure_base(&nodes);
+    assert!((measure - 4.0).abs() <= 4.0 * f64::EPSILON * 8.0);
+}

@@ -199,20 +199,39 @@ pub enum MisshapedField {
         /// Length supplied.
         found: usize,
     },
+    /// A Dirichlet condition names a node outside the mesh.
+    ConditionOutOfRange {
+        /// Offending node index from the condition list.
+        node: usize,
+        /// Nodes the mesh actually has.
+        nodes: usize,
+    },
 }
 
 impl core::fmt::Display for MisshapedField {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        let (role, expected, found) = match self {
-            Self::Displacement { expected, found } => ("displacement", expected, found),
-            Self::Force { expected, found } => ("force", expected, found),
-            Self::Load { expected, found } => ("applied load", expected, found),
-            Self::Scratch { expected, found } => ("scratch", expected, found),
-        };
-        write!(
-            formatter,
-            "the {role} field has {found} entries, but the mesh has {expected} degrees of freedom"
-        )
+        match self {
+            Self::Displacement { expected, found } => write!(
+                formatter,
+                "the displacement field has {found} entries, but the mesh has {expected} degrees of freedom"
+            ),
+            Self::Force { expected, found } => write!(
+                formatter,
+                "the force field has {found} entries, but the mesh has {expected} degrees of freedom"
+            ),
+            Self::Load { expected, found } => write!(
+                formatter,
+                "the applied load field has {found} entries, but the mesh has {expected} degrees of freedom"
+            ),
+            Self::Scratch { expected, found } => write!(
+                formatter,
+                "the scratch field has {found} entries, but the mesh has {expected} degrees of freedom"
+            ),
+            Self::ConditionOutOfRange { node, nodes } => write!(
+                formatter,
+                "a Dirichlet condition names node {node}, but the mesh has {nodes}"
+            ),
+        }
     }
 }
 
