@@ -1,7 +1,6 @@
 use aequitas::systems::si::quantities::{Force, Length, Stress};
 use eunomia::{NumericElement, RealField};
 
-use crate::element::leading_determinant;
 use crate::measure::{Dim, FacetContent};
 
 /// A uniform traction applied over one boundary facet.
@@ -48,11 +47,16 @@ impl<T, const D: usize> TractionFacet<T, D> {
 
 /// The `(D - 1)`-measure of a facet: length in 2-D, area in 3-D.
 ///
-/// Computed as `sqrt(det(E^T E)) / (D - 1)!` from the facet's edge matrix `E`,
-/// whose `D - 1` columns are `x_i - x_0`. The Gram determinant is the general
-/// form of the cross-product magnitude that gives a triangle's area and the
-/// edge-length that gives a segment's, so one expression covers both
-/// dimensions instead of a match on `D`.
+/// Dispatches at compile time on `D` without heap allocation:
+///
+/// - `D = 1`: `1` (a point facet).
+/// - `D = 2`: scaled Euclidean length of `x_1 - x_0`, avoiding squaring
+///   overflow and underflow.
+/// - `D = 3`: `||(x_1 - x_0) x (x_2 - x_0)|| / 2` with scaled inputs and a
+///   scaled norm, avoiding the Gram determinant's `eps / sin^2(theta)`
+///   cancellation on slender facets.
+/// - `D >= 4`: modified Gram-Schmidt QR of the `D - 1` edge columns,
+///   returning `prod |r_ii| / (D - 1)!` without squaring the edge matrix.
 ///
 /// # Dimension
 ///
@@ -77,32 +81,95 @@ where
     <Dim<D> as FacetContent<T>>::from_base(facet_measure_base(nodes))
 }
 
-/// Base-unit facet measure. [`facet_measure`] retags this value.
-#[must_use]
-pub fn facet_measure_base<T: RealField, const D: usize>(nodes: &[[Length<T>; D]; D]) -> T {
-    const { assert!(D >= 1, "a facet needs at least one spatial dimension") }
-    let nodes = core::array::from_fn::<[T; D], D, _>(|node| {
-        core::array::from_fn::<T, D, _>(|axis| *nodes[node][axis].as_base())
-    });
-    let edges = D - 1;
+fn max_abs<T: RealField>(values: &[T]) -> T {
+    let mut scale = <T as NumericElement>::ZERO;
+    for value in values {
+        let magnitude = value.abs();
+        if magnitude.is_nan() {
+            return magnitude;
+        }
+        if magnitude > scale {
+            scale = magnitude;
+        }
+    }
+    scale
+}
 
-    // Column `i` is `x_{i+1} - x_0`; only the leading `edges` columns are used.
-    let mut edge = [[<T as NumericElement>::ZERO; D]; D];
-    for (column, node) in nodes.iter().skip(1).enumerate() {
-        for (row, target) in edge.iter_mut().enumerate() {
-            target[column] = node[row] - nodes[0][row];
+fn scaled_norm<T: RealField>(values: &[T]) -> T {
+    let scale = max_abs(values);
+    if scale == <T as NumericElement>::ZERO || !scale.is_finite() {
+        return scale;
+    }
+    let mut sum_sq = <T as NumericElement>::ZERO;
+    for value in values {
+        let ratio = *value / scale;
+        sum_sq += ratio * ratio;
+    }
+    scale * sum_sq.sqrt()
+}
+
+fn cross_measure<T: RealField>(a: &[T], b: &[T]) -> T {
+    let sa = max_abs(a);
+    let sb = max_abs(b);
+    if !sa.is_finite() {
+        return sa;
+    }
+    if !sb.is_finite() {
+        return sb;
+    }
+    if sa == <T as NumericElement>::ZERO || sb == <T as NumericElement>::ZERO {
+        return <T as NumericElement>::ZERO;
+    }
+    let ax = a[0] / sa;
+    let ay = a[1] / sa;
+    let az = a[2] / sa;
+    let bx = b[0] / sb;
+    let by = b[1] / sb;
+    let bz = b[2] / sb;
+    let cross = [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
+    let two = <T as NumericElement>::ONE + <T as NumericElement>::ONE;
+    (scaled_norm(&cross) / two) * sa * sb
+}
+
+fn mgs_measure<T: RealField, const D: usize>(nodes: &[[T; D]; D]) -> T {
+    let edges = D - 1;
+    let mut q = [[<T as NumericElement>::ZERO; D]; D];
+    for (column, node) in q.iter_mut().zip(nodes.iter().skip(1)) {
+        for (slot, (coord, origin)) in column.iter_mut().zip(node.iter().zip(nodes[0].iter())) {
+            *slot = *coord - *origin;
         }
     }
 
-    // Gram matrix G[i][j] = e_i . e_j, again in the leading block.
-    let mut gram = [[<T as NumericElement>::ZERO; D]; D];
+    let mut volume = <T as NumericElement>::ONE;
     for i in 0..edges {
-        for j in 0..edges {
-            let mut sum = <T as NumericElement>::ZERO;
-            for row in &edge {
-                sum += row[i] * row[j];
+        let norm = scaled_norm(&q[i]);
+        if !norm.is_finite() {
+            return norm;
+        }
+        if norm <= <T as NumericElement>::ZERO {
+            for column in &q[i + 1..edges] {
+                for value in column {
+                    if !value.is_finite() {
+                        return *value;
+                    }
+                }
             }
-            gram[i][j] = sum;
+            return <T as NumericElement>::ZERO;
+        }
+        volume *= norm;
+        let (left, right) = q.split_at_mut(i + 1);
+        let basis = &mut left[i];
+        for component in basis.iter_mut() {
+            *component = *component / norm;
+        }
+        for target in right.iter_mut().take(edges - (i + 1)) {
+            let mut projection = <T as NumericElement>::ZERO;
+            for (b, t) in basis.iter().zip(target.iter()) {
+                projection += *b * *t;
+            }
+            for (b, t) in basis.iter().zip(target.iter_mut()) {
+                *t -= projection * *b;
+            }
         }
     }
 
@@ -112,15 +179,29 @@ pub fn facet_measure_base<T: RealField, const D: usize>(nodes: &[[Length<T>; D];
         factorial *= term;
         term += <T as NumericElement>::ONE;
     }
-    let squared = leading_determinant(&gram, edges);
-    if squared > <T as NumericElement>::ZERO {
-        squared.sqrt() / factorial
-    } else {
-        // A Gram determinant is non-negative in exact arithmetic, so a
-        // non-positive value is a collapsed facet rather than a signed one.
-        // Returning zero keeps the caller's rejection test a comparison
-        // instead of a `NaN` check.
-        <T as NumericElement>::ZERO
+    volume / factorial
+}
+
+/// Base-unit facet measure. [`facet_measure`] retags this value.
+#[must_use]
+pub fn facet_measure_base<T: RealField, const D: usize>(nodes: &[[Length<T>; D]; D]) -> T {
+    const { assert!(D >= 1, "a facet needs at least one spatial dimension") }
+    let nodes = core::array::from_fn::<[T; D], D, _>(|node| {
+        core::array::from_fn::<T, D, _>(|axis| *nodes[node][axis].as_base())
+    });
+
+    match D {
+        1 => <T as NumericElement>::ONE,
+        2 => {
+            let edge = core::array::from_fn::<T, D, _>(|axis| nodes[1][axis] - nodes[0][axis]);
+            scaled_norm(&edge)
+        }
+        3 => {
+            let a = core::array::from_fn::<T, D, _>(|axis| nodes[1][axis] - nodes[0][axis]);
+            let b = core::array::from_fn::<T, D, _>(|axis| nodes[2][axis] - nodes[0][axis]);
+            cross_measure(&a, &b)
+        }
+        _ => mgs_measure(&nodes),
     }
 }
 
