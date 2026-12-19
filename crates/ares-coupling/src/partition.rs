@@ -34,7 +34,6 @@ use crate::interface::{InvalidInterface, StructuralInterface};
 // `CgWorkspace<LetoBackend<T>>` field cannot be named without it.
 pub struct StructuralPartition<'system, T: RealScalar + RealField, const D: usize, const N: usize> {
     operator: ConstrainedStiffness<'system, T, D, N>,
-    mesh: SimplexMesh<'system, T, D, N>,
     interface: StructuralInterface<'system, D>,
     facets: Vec<TractionFacet<T, D>>,
     external: Vec<Force<T>>,
@@ -47,6 +46,21 @@ pub struct StructuralPartition<'system, T: RealScalar + RealField, const D: usiz
     solution: Array1<T>,
 }
 
+fn meshes_match<T: RealField, const D: usize, const N: usize>(
+    left: &SimplexMesh<'_, T, D, N>,
+    right: &SimplexMesh<'_, T, D, N>,
+) -> bool {
+    let nodes_match = core::ptr::eq(left.nodes(), right.nodes())
+        || (left.nodes().len() == right.nodes().len()
+            && left.nodes().iter().zip(right.nodes().iter()).all(|(a, b)| {
+                a.iter()
+                    .zip(b.iter())
+                    .all(|(x, y)| x.as_base() == y.as_base())
+            }));
+    let cells_match = core::ptr::eq(left.cells(), right.cells()) || left.cells() == right.cells();
+    nodes_match && cells_match
+}
+
 impl<'system, T: RealScalar + RealField, const D: usize, const N: usize>
     StructuralPartition<'system, T, D, N>
 {
@@ -56,23 +70,34 @@ impl<'system, T: RealScalar + RealField, const D: usize, const N: usize>
     /// Allocates every buffer the coupling loop needs once, including the
     /// Krylov workspace. Harmonia drives `advance` repeatedly, so allocating
     /// per step would be a heap round trip inside the coupling iteration.
+    /// `mesh` must match `operator.mesh()` and `interface` is re-validated
+    /// against that single mesh so loads, solves, and energies share one
+    /// geometry (see #126). The redundant `mesh` parameter is retained for
+    /// 0.4.x `SemVer` compatibility and is not stored.
     ///
     /// # Errors
     ///
-    /// Returns [`PartitionError::Solve`] when the Krylov workspace cannot be
-    /// allocated.
+    /// Returns [`PartitionError::MeshMismatch`] when `mesh` differs from
+    /// `operator.mesh()`, [`PartitionError::Interface`] when `interface` does
+    /// not conform to `operator.mesh()`, or [`PartitionError::Solve`] when the
+    /// Krylov workspace cannot be allocated.
     pub fn try_new(
         mesh: SimplexMesh<'system, T, D, N>,
         operator: ConstrainedStiffness<'system, T, D, N>,
         interface: StructuralInterface<'system, D>,
         policy: ConvergencePolicy<T>,
     ) -> Result<Self, PartitionError> {
-        let dofs = mesh.degrees_of_freedom();
+        let op_mesh = operator.mesh();
+        if !meshes_match(&mesh, op_mesh) {
+            return Err(PartitionError::MeshMismatch);
+        }
+        StructuralInterface::try_new(interface.nodes(), interface.facets(), op_mesh)
+            .map_err(PartitionError::Interface)?;
+        let dofs = op_mesh.degrees_of_freedom();
         let backend = LetoBackend::<T>::default();
         let workspace = CgWorkspace::new(&backend, dofs).map_err(|_| PartitionError::Solve)?;
         Ok(Self {
             operator,
-            mesh,
             interface,
             facets: vec![
                 TractionFacet::new(
@@ -104,7 +129,7 @@ impl<'system, T: RealScalar + RealField, const D: usize, const N: usize>
     /// The mesh it solves on.
     #[must_use]
     pub const fn mesh(&self) -> &SimplexMesh<'system, T, D, N> {
-        &self.mesh
+        self.operator.mesh()
     }
 
     /// The work `integral(t . u) dS` the interface traction does on a state.
@@ -118,19 +143,26 @@ impl<'system, T: RealScalar + RealField, const D: usize, const N: usize>
         state: &[Length<T>],
     ) -> Result<Energy<T>, PartitionError> {
         self.interface
-            .interface_work(&self.mesh, traction, state)
+            .interface_work(self.operator.mesh(), traction, state)
             .map_err(PartitionError::Interface)
     }
 
     /// The strain energy `(1/2) u . K u` stored by a displacement state.
     ///
+    /// Allocates a temporary force buffer per call so this diagnostic method
+    /// takes `&self` without adding permanent per-partition `RefCell` scratch
+    /// state; `state` length is checked before allocating.
+    ///
     /// # Errors
     ///
     /// Returns [`PartitionError::Solve`] when the state is misshaped.
     pub fn strain_energy(&self, state: &[Length<T>]) -> Result<Energy<T>, PartitionError> {
+        let mesh = self.operator.mesh();
+        if state.len() != mesh.degrees_of_freedom() {
+            return Err(PartitionError::Solve);
+        }
         let mut forces = vec![Force::from_base(<T as NumericElement>::ZERO); state.len()];
-        self.mesh
-            .internal_forces(self.operator.moduli(), state, &mut forces)
+        mesh.internal_forces(self.operator.moduli(), state, &mut forces)
             .map_err(|_| PartitionError::Solve)?;
         let mut total = Energy::from_base(<T as NumericElement>::ZERO);
         for (displacement, force) in state.iter().zip(forces.iter()) {
@@ -173,7 +205,7 @@ impl<'system, T: RealScalar + RealField, const D: usize, const N: usize>
         self.interface
             .read_traction(input, &mut self.facets)
             .map_err(PartitionError::Interface)?;
-        let boundary = TractionBoundary::try_new(&self.facets, self.mesh.nodes())
+        let boundary = TractionBoundary::try_new(&self.facets, self.operator.mesh().nodes())
             .map_err(|_| PartitionError::Boundary)?;
 
         for slot in &mut self.external {
@@ -245,7 +277,7 @@ impl<T: RealScalar + RealField, const D: usize, const N: usize> Partition<T>
     fn restore(&mut self, (): &Self::Checkpoint) {}
 
     fn state_dimension(&self) -> usize {
-        self.mesh.degrees_of_freedom()
+        self.operator.mesh().degrees_of_freedom()
     }
 
     fn input_dimension(&self) -> usize {
@@ -304,6 +336,8 @@ impl<T: RealScalar + RealField, const D: usize, const N: usize> Partition<T>
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PartitionError {
+    /// The mesh supplied to `try_new` does not match `operator.mesh()`.
+    MeshMismatch,
     /// The exchange does not match the interface.
     Interface(InvalidInterface),
     /// The interface traction is not a valid traction boundary.
@@ -321,6 +355,10 @@ pub enum PartitionError {
 impl core::fmt::Display for PartitionError {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
+            Self::MeshMismatch => write!(
+                formatter,
+                "the partition mesh does not match the operator's mesh"
+            ),
             Self::Interface(inner) => write!(formatter, "{inner}"),
             Self::Boundary => write!(formatter, "the interface traction is not a valid boundary"),
             Self::Solve => write!(formatter, "the structural system could not be assembled"),
