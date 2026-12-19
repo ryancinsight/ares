@@ -349,3 +349,59 @@ fn misshaped_buffers_are_rejected_by_the_constrained_operator() {
         .is_err()
     );
 }
+
+#[test]
+fn out_of_range_dirichlet_conditions_are_rejected_by_assembly() {
+    let (nodes, cells, _) = square_patch();
+    let mesh = SimplexMesh::try_new(&nodes, &cells).expect("valid patch");
+    let far = [PrescribedDisplacement::new(
+        NodeIndex::new(500),
+        Component::new(0),
+        Length::from_base(0.0_f64),
+    )];
+    let bc = DirichletConditions::try_new(&far, 1000).expect("valid against bare count 1000");
+    let m = moduli::<f64>(200e9, 0.3);
+    let mut image = [Force::from_base(0.0); 10];
+    let mut scratch = [Length::from_base(0.0); 10];
+
+    assert_eq!(
+        mesh.constrained_action(
+            &m,
+            &bc,
+            &[Length::from_base(1.0); 10],
+            &mut image,
+            &mut scratch
+        ),
+        Err(ares::MisshapedField::ConditionOutOfRange {
+            node: 500,
+            nodes: mesh.node_count(),
+        })
+    );
+    assert_eq!(
+        mesh.constrained_load(
+            &m,
+            &bc,
+            &[Force::from_base(0.0); 10],
+            &mut image,
+            &mut scratch
+        ),
+        Err(ares::MisshapedField::ConditionOutOfRange {
+            node: 500,
+            nodes: mesh.node_count(),
+        })
+    );
+}
+
+#[test]
+#[cfg(debug_assertions)]
+#[should_panic(expected = "Dirichlet condition dof")]
+fn project_debug_asserts_against_short_field() {
+    let far = [PrescribedDisplacement::new(
+        NodeIndex::new(5),
+        Component::new(0),
+        Length::from_base(0.0_f64),
+    )];
+    let bc = DirichletConditions::<f64, 2>::try_new(&far, 10).expect("valid against bare count");
+    let mut short = [Length::from_base(1.0_f64); 4];
+    bc.project(&mut short);
+}

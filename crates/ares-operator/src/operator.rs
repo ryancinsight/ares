@@ -37,9 +37,11 @@ pub struct ConstrainedStiffness<'system, T, const D: usize, const N: usize> {
 impl<'system, T: RealField, const D: usize, const N: usize> ConstrainedStiffness<'system, T, D, N> {
     /// Build the operator for a mesh, material, and condition set.
     ///
-    /// Allocates the scratch buffer once. The mesh and conditions were already
-    /// validated against each other by their own constructors, so this cannot
-    /// fail.
+    /// Allocates the scratch buffer once. `DirichletConditions::try_new`
+    /// checks conditions against a bare node count rather than binding them to
+    /// `mesh` (deferred to the next major version for `SemVer` compatibility;
+    /// see #125), so [`load`](Self::load) and [`LinearOperator::apply`] reject
+    /// out-of-range conditions at runtime rather than silently dropping them.
     #[must_use]
     pub fn new(
         mesh: SimplexMesh<'system, T, D, N>,
@@ -113,6 +115,10 @@ fn misshaped_to_leto(error: MisshapedField, expected_dofs: usize) -> LetoBackend
         | MisshapedField::Scratch { expected, found } => LetoBackendError::LengthMismatch {
             left: expected,
             right: found,
+        },
+        MisshapedField::ConditionOutOfRange { node, nodes } => LetoBackendError::LengthMismatch {
+            left: nodes,
+            right: node.saturating_add(1),
         },
         _ => LetoBackendError::LengthMismatch {
             left: expected_dofs,

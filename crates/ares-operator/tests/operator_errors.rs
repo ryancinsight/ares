@@ -77,3 +77,71 @@ fn load_reports_the_actually_mismatched_buffer_length() {
         }
     });
 }
+
+#[test]
+fn apply_and_load_reject_out_of_range_dirichlet_conditions() {
+    let nodes =
+        [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]].map(|point| point.map(Length::from_base));
+    let cells = [[0, 1, 2], [0, 2, 3]];
+    let held = [
+        PrescribedDisplacement::new(
+            NodeIndex::new(500),
+            Component::new(0),
+            Length::from_base(0.0),
+        ),
+        PrescribedDisplacement::new(
+            NodeIndex::new(500),
+            Component::new(1),
+            Length::from_base(0.0),
+        ),
+        PrescribedDisplacement::new(
+            NodeIndex::new(501),
+            Component::new(0),
+            Length::from_base(0.0),
+        ),
+        PrescribedDisplacement::new(
+            NodeIndex::new(501),
+            Component::new(1),
+            Length::from_base(0.0),
+        ),
+    ];
+    let mesh = SimplexMesh::try_new(&nodes, &cells).expect("valid 4-node mesh");
+    let conditions = DirichletConditions::try_new(&held, 1000).expect("valid for bare count 1000");
+    let moduli = IsotropicModuli::from_young_poisson(
+        Pressure::from_base(200e9_f64),
+        Dimensionless::from_base(0.3_f64),
+    )
+    .expect("positive-definite moduli");
+    let operator = ConstrainedStiffness::new(mesh, moduli, conditions);
+
+    let backend = LetoBackend::<f64>::default();
+    let input = Array1::from_shape_vec([8], vec![1.0_f64; 8]).expect("valid");
+    let mut output = Array1::zeros([8]);
+    let apply_err = operator
+        .apply(
+            &backend,
+            backend.view(&input),
+            backend.view_mut(&mut output),
+        )
+        .expect_err("out-of-range conditions must not be silently dropped");
+    assert!(matches!(
+        apply_err,
+        LetoBackendError::LengthMismatch {
+            left: 4,
+            right: 502
+        }
+    ));
+
+    let external = [Force::from_base(0.0_f64); 8];
+    let mut rhs = [Force::from_base(0.0_f64); 8];
+    let load_err = operator
+        .load(&external, &mut rhs)
+        .expect_err("out-of-range conditions must not be silently dropped");
+    assert!(matches!(
+        load_err,
+        LetoBackendError::LengthMismatch {
+            left: 4,
+            right: 502
+        }
+    ));
+}

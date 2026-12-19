@@ -37,6 +37,35 @@
   that trait is still `&[T]`. `FieldEnvelope` is a Cartesian grid with an
   `Instant` and does not describe this unstructured facet interface.
 
+### Fixed
+
+- [patch] `facet_measure` / `facet_measure_base` now dispatch at compile time
+  on `D`: `1` for point facets, scaled Euclidean edge length for `D = 2`,
+  scaled cross-product area for `D = 3`, and modified Gram-Schmidt QR for
+  `D >= 4`. Eliminates catastrophic Gram-determinant cancellation on slender
+  3-D facets (including `f32` aspect `10^4` rejecting valid facets as
+  `DegenerateFacet`) and squaring overflow/underflow in 2-D (#129).
+- [patch] `ConstrainedStiffness::apply` and `load` map `MisshapedField`
+  variant-by-variant and check input/output lengths separately so
+  `LetoBackendError::LengthMismatch::right` names the mismatched buffer (#128).
+- [patch] `StructuralInterface::interface_work` checks
+  `state.len() == mesh.degrees_of_freedom()` and guards node lookup instead of
+  panicking; `try_new` rejects zero-measure (`DegenerateFacet`) and non-finite
+  (`NonFiniteFacet`) facets; `write_displacement` reports the exchange
+  `position` instead of the node id on `NodeOutOfRange` (#127).
+- [patch] `StructuralPartition` removes its duplicate `mesh` field, reads
+  `operator.mesh()` as its single source of truth, validates `mesh` and
+  `interface` against `operator.mesh()` in `try_new` (returning
+  `PartitionError::MeshMismatch` on mismatch), and checks `state` length before
+  allocating in `strain_energy` (#126).
+- [patch] `SimplexMesh::constrained_action` and `constrained_load` reject
+  Dirichlet conditions naming nodes outside the mesh with
+  `MisshapedField::ConditionOutOfRange` (surfaced through
+  `ConstrainedStiffness::apply`/`load`), and `DirichletConditions` methods
+  debug-assert against short buffers. `ConstrainedStiffness::new`'s doc comment
+  no longer claims constructor cross-validation; binding `DirichletConditions`
+  to `&SimplexMesh` remains deferred to the next major version (#125).
+
 ## [0.3.1] - Unreleased
 
 ### Fixed
