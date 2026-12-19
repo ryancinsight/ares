@@ -88,7 +88,8 @@ impl<'system, T: RealField, const D: usize, const N: usize> ConstrainedStiffness
     /// # Errors
     ///
     /// Returns [`LetoBackendError::LengthMismatch`] when the load lengths do
-    /// not match the mesh.
+    /// not match the mesh or a Dirichlet condition names a node outside the
+    /// mesh.
     pub fn load(
         &self,
         external: &[Force<T>],
@@ -120,9 +121,11 @@ fn misshaped_to_leto(error: MisshapedField, expected_dofs: usize) -> LetoBackend
             left: nodes,
             right: node.saturating_add(1),
         },
+        // Unreachable for current `MisshapedField` variants; kept panic-free for
+        // `#[non_exhaustive]` forward compatibility.
         _ => LetoBackendError::LengthMismatch {
             left: expected_dofs,
-            right: expected_dofs,
+            right: 0,
         },
     }
 }

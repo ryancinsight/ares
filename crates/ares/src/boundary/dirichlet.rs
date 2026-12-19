@@ -174,7 +174,18 @@ impl<'bc, T: RealField, const D: usize> DirichletConditions<'bc, T, D> {
                     dimensions: D,
                 });
             }
-            let dof = condition.degree_of_freedom::<D>();
+            let Some(dof) = condition
+                .node
+                .get()
+                .checked_mul(D)
+                .and_then(|base| base.checked_add(condition.component.get()))
+            else {
+                return Err(InvalidConditions::NodeOutOfRange {
+                    position,
+                    node: condition.node.get(),
+                    nodes: node_count,
+                });
+            };
             if let Some(last) = previous
                 && dof <= last
             {

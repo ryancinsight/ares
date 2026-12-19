@@ -350,6 +350,13 @@ pub enum InvalidInterface {
         /// The node that is not on the interface.
         node: usize,
     },
+    /// An exchange buffer is the wrong length.
+    MisshapedExchange {
+        /// Entries the interface expects.
+        expected: usize,
+        /// Entries supplied.
+        found: usize,
+    },
     /// A facet has no measure, so it would transfer no load.
     DegenerateFacet {
         /// Offending facet.
@@ -359,13 +366,6 @@ pub enum InvalidInterface {
     NonFiniteFacet {
         /// Offending facet.
         facet: usize,
-    },
-    /// An exchange buffer is the wrong length.
-    MisshapedExchange {
-        /// Entries the interface expects.
-        expected: usize,
-        /// Entries supplied.
-        found: usize,
     },
 }
 

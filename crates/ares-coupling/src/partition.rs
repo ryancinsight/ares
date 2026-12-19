@@ -336,8 +336,6 @@ impl<T: RealScalar + RealField, const D: usize, const N: usize> Partition<T>
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PartitionError {
-    /// The mesh supplied to `try_new` does not match `operator.mesh()`.
-    MeshMismatch,
     /// The exchange does not match the interface.
     Interface(InvalidInterface),
     /// The interface traction is not a valid traction boundary.
@@ -350,6 +348,8 @@ pub enum PartitionError {
     /// smooth and plausible, so a coupling driver handed one would iterate
     /// against a wrong structural response without any sign of it.
     NotConverged(Termination),
+    /// The mesh supplied to `try_new` does not match `operator.mesh()`.
+    MeshMismatch,
 }
 
 impl core::fmt::Display for PartitionError {

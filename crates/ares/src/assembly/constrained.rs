@@ -42,7 +42,8 @@ impl<T: RealField, const D: usize, const N: usize> SimplexMesh<'_, T, D, N> {
     /// # Errors
     ///
     /// Returns [`MisshapedField`] when any buffer's length is not
-    /// [`degrees_of_freedom`](SimplexMesh::degrees_of_freedom).
+    /// [`degrees_of_freedom`](SimplexMesh::degrees_of_freedom) or a Dirichlet
+    /// condition names a node outside the mesh.
     pub fn constrained_action(
         &self,
         moduli: &IsotropicModuli<T>,
