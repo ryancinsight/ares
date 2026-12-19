@@ -39,6 +39,11 @@ use crate::measure::{self, dimensionless_row};
 /// in a separate `B`-matrix path — and the `B` matrix is where Voigt's shear
 /// factor is normally introduced.
 ///
+/// The integration weight is the absolute value of [`Simplex::signed_measure`].
+/// Up to rounding, reordering the nodes and their displacements only reorders
+/// the forces. Callers that require positive winding can check the signed
+/// measure or use [`SimplexMesh::try_new`](crate::SimplexMesh::try_new).
+///
 /// # Theorem: rigid-body motions are in the null space
 ///
 /// A rigid displacement gives an antisymmetric (or zero) gradient, so `eps` is
@@ -75,7 +80,7 @@ pub fn stiffness_action<T: RealField, const D: usize, const N: usize>(
 
     let strain = SmallStrain::<T, D>::from_displacement_gradient(&typed_gradient);
     let stress = isotropic_hooke(moduli, &strain);
-    let measure = element.signed_measure_base();
+    let measure = element.signed_measure_base().abs();
     let mut components = [[<T as NumericElement>::ZERO; D]; D];
     for (slot, row) in components
         .iter_mut()
