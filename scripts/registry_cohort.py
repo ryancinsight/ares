@@ -24,7 +24,7 @@ SINGLE = (
 EXPECTED = {
     "aequitas": "0.11.0",
     "athena-core": "0.5.0",
-    "eunomia": "0.13.6",
+    "eunomia": "0.13.18",
     "gaia-cartesian": "0.3.0",
     "horae-time": "0.7.0",
     "leto": "0.53.0",

@@ -24,7 +24,7 @@ ares-operator = { version = "0.4.0", path = "crates/ares-operator" }
 aequitas = { version = "0.11.0", default-features = false }
 athena-core = { version = "0.5.0", default-features = false }
 athena-leto = { version = "0.6.0", default-features = false }
-eunomia = { version = "0.13.6", default-features = false }
+eunomia = { version = "0.13.18", default-features = false }
 # harmonia-coupling 0.2.0 is the aequitas 0.11 cohort and is not on crates.io yet.
 # 0.1.5 pins aequitas 0.5, which cannot share a lockfile with this cohort.
 harmonia = { package = "harmonia-coupling", version = "0.2.0", git = "https://github.com/ryancinsight/harmonia", rev = "a79cf655dee383f0bcc72d3ef5a06f36779b5244", default-features = false }
