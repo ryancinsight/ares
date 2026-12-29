@@ -7,13 +7,13 @@
 
 use aequitas::systems::si::quantities::Length;
 use ares::{Component, NodeIndex, PrescribedDisplacement};
-use proteus::IsotropicModuli;
+use proteus::{IsotropicModuli, PoissonsRatio, YoungsModulus};
 
 pub fn moduli(young: f64, poisson: f64) -> IsotropicModuli<f64> {
-    use aequitas::systems::si::quantities::{Dimensionless, Pressure};
+    use aequitas::systems::si::quantities::{Dimensionless, ElasticModulus};
     IsotropicModuli::from_young_poisson(
-        Pressure::from_base(young),
-        Dimensionless::from_base(poisson),
+        YoungsModulus::new(ElasticModulus::from_base(young)).expect("valid Young's modulus"),
+        PoissonsRatio::new(Dimensionless::from_base(poisson)).expect("valid Poisson's ratio"),
     )
     .expect("inside the positive-definite domain")
 }

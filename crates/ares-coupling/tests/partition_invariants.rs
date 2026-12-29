@@ -1,16 +1,16 @@
 //! Single-source-of-truth mesh and interface invariants for [`StructuralPartition`] (#126).
 
-use aequitas::systems::si::quantities::{Dimensionless, Length, Pressure};
+use aequitas::systems::si::quantities::{Dimensionless, ElasticModulus, Length};
 use ares::{Component, DirichletConditions, NodeIndex, PrescribedDisplacement, SimplexMesh};
 use ares_coupling::{InvalidInterface, PartitionError, StructuralInterface, StructuralPartition};
 use ares_operator::ConstrainedStiffness;
-use athena_core::ConvergencePolicy;
-use proteus::IsotropicModuli;
+use athena_core::{AbsoluteTolerance, ConvergencePolicy, RelativeTolerance};
+use proteus::{IsotropicModuli, PoissonsRatio, YoungsModulus};
 
 fn moduli() -> IsotropicModuli<f64> {
     IsotropicModuli::from_young_poisson(
-        Pressure::from_base(200e9_f64),
-        Dimensionless::from_base(0.3_f64),
+        YoungsModulus::new(ElasticModulus::from_base(200e9_f64)).expect("valid Young's modulus"),
+        PoissonsRatio::new(Dimensionless::from_base(0.3_f64)).expect("valid Poisson's ratio"),
     )
     .expect("positive-definite moduli")
 }
@@ -32,7 +32,12 @@ fn try_new_rejects_mismatched_mesh_and_mismatched_interface() {
     let big_mesh = SimplexMesh::try_new(&stretched, &cells).expect("valid stretched mesh");
     let conditions = DirichletConditions::try_new(&clamped, unit_mesh.node_count()).expect("valid");
     let interface = StructuralInterface::try_new(&[1, 2], &[[1, 2]], &unit_mesh).expect("valid");
-    let policy = ConvergencePolicy::new(1e-12, 0.0, 100).expect("valid policy");
+    let policy = ConvergencePolicy::new(
+        AbsoluteTolerance::from_residual_units(1e-12),
+        RelativeTolerance::from_ratio(0.0),
+        100,
+    )
+    .expect("valid policy");
 
     let mismatch = StructuralPartition::try_new(
         big_mesh,
@@ -93,7 +98,12 @@ fn strain_energy_rejects_misshaped_state_before_assembling() {
     let mesh = SimplexMesh::try_new(&unit, &cells).expect("valid mesh");
     let conditions = DirichletConditions::try_new(&clamped, mesh.node_count()).expect("valid");
     let interface = StructuralInterface::try_new(&[1, 2], &[[1, 2]], &mesh).expect("valid");
-    let policy = ConvergencePolicy::new(1e-12, 0.0, 100).expect("valid policy");
+    let policy = ConvergencePolicy::new(
+        AbsoluteTolerance::from_residual_units(1e-12),
+        RelativeTolerance::from_ratio(0.0),
+        100,
+    )
+    .expect("valid policy");
     let partition = StructuralPartition::try_new(
         mesh,
         ConstrainedStiffness::new(mesh, moduli(), conditions),

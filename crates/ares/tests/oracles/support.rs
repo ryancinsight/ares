@@ -4,9 +4,9 @@
 //! so a copy per module would be three chances for them to drift apart while
 //! every test still passed.
 
-use aequitas::systems::si::quantities::{Dimensionless, Length, Pressure};
+use aequitas::systems::si::quantities::{Dimensionless, ElasticModulus, Length};
 use eunomia::RealField;
-use proteus::IsotropicModuli;
+use proteus::{IsotropicModuli, PoissonsRatio, YoungsModulus};
 
 /// A coordinate row in metres. Affine position is aequitas#212.
 pub fn metres<const D: usize>(row: [f64; D]) -> [Length<f64>; D] {
@@ -15,8 +15,10 @@ pub fn metres<const D: usize>(row: [f64; D]) -> [Length<f64>; D] {
 
 pub fn moduli<T: RealField>(young: f64, poisson: f64) -> IsotropicModuli<T> {
     IsotropicModuli::from_young_poisson(
-        Pressure::from_base(T::from_f64(young)),
-        Dimensionless::from_base(T::from_f64(poisson)),
+        YoungsModulus::new(ElasticModulus::from_base(T::from_f64(young)))
+            .expect("valid Young's modulus"),
+        PoissonsRatio::new(Dimensionless::from_base(T::from_f64(poisson)))
+            .expect("valid Poisson's ratio"),
     )
     .expect("inside the positive-definite domain")
 }

@@ -80,10 +80,10 @@ impl<T: RealField, const D: usize, const N: usize> ConstrainedStiffness<'_, T, D
     /// # Examples
     ///
     /// ```
-    /// use aequitas::systems::si::quantities::{Dimensionless, Length, Pressure};
+    /// use aequitas::systems::si::quantities::{Dimensionless, ElasticModulus, Length};
     /// use ares::{Component, DirichletConditions, NodeIndex, PrescribedDisplacement, SimplexMesh};
     /// use ares_operator::ConstrainedStiffness;
-    /// use proteus::IsotropicModuli;
+    /// use proteus::{IsotropicModuli, PoissonsRatio, YoungsModulus};
     ///
     /// let nodes = [
     ///     [Length::from_base(0.0), Length::from_base(0.0)],
@@ -96,8 +96,8 @@ impl<T: RealField, const D: usize, const N: usize> ConstrainedStiffness<'_, T, D
     /// let mesh = SimplexMesh::try_new(&nodes, &cells).expect("valid mesh");
     /// let conditions = DirichletConditions::try_new(&held, mesh.node_count()).expect("valid");
     /// let moduli = IsotropicModuli::from_young_poisson(
-    ///     Pressure::from_base(200e9),
-    ///     Dimensionless::from_base(0.3),
+    ///     YoungsModulus::new(ElasticModulus::from_base(200e9)).expect("positive"),
+    ///     PoissonsRatio::new(Dimensionless::from_base(0.3)).expect("valid ratio"),
     /// )
     /// .expect("positive definite");
     /// let operator = ConstrainedStiffness::new(mesh, moduli, conditions);

@@ -27,13 +27,13 @@ so the exported displacement follows that list and not mesh order. It also uses
 and `proteus-mat`.
 
 ```rust
-use aequitas::systems::si::quantities::{Dimensionless, Length, Pressure, Stress};
+use aequitas::systems::si::quantities::{Dimensionless, Length, ElasticModulus, Stress};
 use ares::{Component, DirichletConditions, NodeIndex, PrescribedDisplacement, SimplexMesh};
 use ares_coupling::{StructuralInterface, StructuralPartition};
 use ares_operator::ConstrainedStiffness;
-use athena_core::ConvergencePolicy;
+use athena_core::{AbsoluteTolerance, ConvergencePolicy, RelativeTolerance};
 use harmonia::Partition as _;
-use proteus::IsotropicModuli;
+use proteus::{IsotropicModuli, PoissonsRatio, YoungsModulus};
 
 let z = Length::from_base(0.0);
 let o = Length::from_base(1.0);
@@ -47,15 +47,17 @@ let clamped = [
 ];
 let mesh = SimplexMesh::try_new(&nodes, &cells).expect("valid mesh");
 let conditions = DirichletConditions::try_new(&clamped, mesh.node_count()).expect("valid");
-let moduli = IsotropicModuli::from_young_poisson(
-    Pressure::from_base(200e9),
-    Dimensionless::from_base(0.3),
-)
+let moduli = IsotropicModuli::from_young_poisson(YoungsModulus::new(ElasticModulus::from_base(200e9)).expect("valid Young's modulus"), PoissonsRatio::new(Dimensionless::from_base(0.3)).expect("valid Poisson's ratio"))
 .expect("inside the positive-definite domain");
 let operator = ConstrainedStiffness::new(mesh, moduli, conditions);
 
 let interface = StructuralInterface::try_new(&[2, 1], &[[1, 2]], &mesh).expect("conforming");
-let policy = ConvergencePolicy::<f64>::new(1e-18, 1e-12, 200).expect("valid policy");
+let policy = ConvergencePolicy::new(
+    AbsoluteTolerance::from_residual_units(1e-18),
+    RelativeTolerance::from_ratio(1e-12),
+    200,
+)
+.expect("valid policy");
 let mut partition =
     StructuralPartition::try_new(mesh, operator, interface, policy).expect("workspace");
 
@@ -67,11 +69,13 @@ partition
 let state: Vec<f64> = state.iter().copied().map(Length::into_base).collect();
 
 // The displacement exchange is node major, in interface order `[2, 1]`.
-let mut exported = vec![0.0; partition.output_dimension()];
+let mut exported = vec![Length::from_base(0.0); partition.output_dimension()];
 partition.export(&state, &mut exported).expect("well-shaped");
-assert_eq!(exported[..2], state[4..6]);
-assert_eq!(exported[2..], state[2..4]);
-assert!(exported[0] > 0.0 && exported[2] > 0.0);
+assert_eq!(exported[0].into_base(), state[4]);
+assert_eq!(exported[1].into_base(), state[5]);
+assert_eq!(exported[2].into_base(), state[2]);
+assert_eq!(exported[3].into_base(), state[3]);
+assert!(exported[0].into_base() > 0.0 && exported[2].into_base() > 0.0);
 ```
 
 ## What it owns

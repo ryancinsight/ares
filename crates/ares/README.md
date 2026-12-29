@@ -29,9 +29,9 @@ is exact. Two dimensions means plane strain (`docs/book/balance.md`). The
 example also uses `aequitas` and `proteus-mat`, dependencies of `ares-solid`.
 
 ```rust
-use aequitas::systems::si::quantities::{Dimensionless, Force, Length, Pressure};
+use aequitas::systems::si::quantities::{Dimensionless, Force, Length, ElasticModulus};
 use ares::SimplexMesh;
-use proteus::IsotropicModuli;
+use proteus::{IsotropicModuli, PoissonsRatio, YoungsModulus};
 
 let nodes = [
     [Length::from_base(0.0_f64), Length::from_base(0.0)],
@@ -39,10 +39,7 @@ let nodes = [
     [Length::from_base(0.0), Length::from_base(1.0)],
 ];
 let mesh = SimplexMesh::try_new(&nodes, &[[0, 1, 2]]).expect("one positively wound cell");
-let moduli = IsotropicModuli::from_young_poisson(
-    Pressure::from_base(2.5),
-    Dimensionless::from_base(0.25),
-)
+let moduli = IsotropicModuli::from_young_poisson(YoungsModulus::new(ElasticModulus::from_base(2.5)).expect("valid Young's modulus"), PoissonsRatio::new(Dimensionless::from_base(0.25)).expect("valid Poisson's ratio"))
 .expect("inside the positive-definite domain");
 
 // Degree of freedom `node * 2 + component`; only node 1 moves, in x.

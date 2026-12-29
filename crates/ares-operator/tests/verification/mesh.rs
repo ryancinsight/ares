@@ -3,12 +3,14 @@
 use aequitas::systems::si::quantities::{Force, Length};
 use ares::{DirichletConditions, PrescribedDisplacement, Simplex, SimplexMesh};
 use ares_operator::ConstrainedStiffness;
-use athena_core::{Cg, CgWorkspace, ConvergencePolicy, Identity};
+use athena_core::{
+    AbsoluteTolerance, Cg, CgWorkspace, ConvergencePolicy, Identity, RelativeTolerance,
+};
 use athena_leto::LetoBackend;
 use eunomia::RealField;
 use leto::Array1;
 use leto_ops::RealScalar;
-use proteus::IsotropicModuli;
+use proteus::{IsotropicModuli, PoissonsRatio, YoungsModulus};
 
 /// Lame parameters from the engineering pair.
 pub fn lame(young: f64, poisson: f64) -> (f64, f64) {
@@ -19,10 +21,12 @@ pub fn lame(young: f64, poisson: f64) -> (f64, f64) {
 }
 
 pub fn moduli<T: RealField>(young: f64, poisson: f64) -> IsotropicModuli<T> {
-    use aequitas::systems::si::quantities::{Dimensionless, Pressure};
+    use aequitas::systems::si::quantities::{Dimensionless, ElasticModulus};
     IsotropicModuli::from_young_poisson(
-        Pressure::from_base(T::from_f64(young)),
-        Dimensionless::from_base(T::from_f64(poisson)),
+        YoungsModulus::new(ElasticModulus::from_base(T::from_f64(young)))
+            .expect("valid Young's modulus"),
+        PoissonsRatio::new(Dimensionless::from_base(T::from_f64(poisson)))
+            .expect("valid Poisson's ratio"),
     )
     .expect("inside the positive-definite domain")
 }
@@ -150,8 +154,12 @@ pub fn solve<T: RealScalar + RealField + core::fmt::LowerExp>(
     // solve then may not reach it, in which case `converge` panics; entries
     // that are all too large raise the threshold. The tolerance is not
     // derived from any bound on the error of `|u|`.
-    let estimate = ConvergencePolicy::<T>::new(zero, estimate_tolerance::<T>(), SOLVE_BUDGET)
-        .expect("valid policy");
+    let estimate = ConvergencePolicy::new(
+        AbsoluteTolerance::from_residual_units(zero),
+        RelativeTolerance::from_ratio(estimate_tolerance::<T>()),
+        SOLVE_BUDGET,
+    )
+    .expect("valid policy");
     converge(
         &operator,
         &right_hand_side,
@@ -168,7 +176,12 @@ pub fn solve<T: RealScalar + RealField + core::fmt::LowerExp>(
         .map(Length::from_base)
         .collect();
     let threshold = operator.residual_floor(&displacement).expect("well-shaped");
-    let policy = ConvergencePolicy::<T>::new(threshold, zero, SOLVE_BUDGET).expect("valid policy");
+    let policy = ConvergencePolicy::new(
+        AbsoluteTolerance::from_residual_units(threshold),
+        RelativeTolerance::from_ratio(zero),
+        SOLVE_BUDGET,
+    )
+    .expect("valid policy");
     converge(
         &operator,
         &right_hand_side,

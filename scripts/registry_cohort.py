@@ -22,14 +22,14 @@ SINGLE = (
     "proteus-mat",
 )
 EXPECTED = {
-    "aequitas": "0.11.0",
-    "athena-core": "0.5.0",
-    "eunomia": "0.13.18",
-    "gaia-cartesian": "0.3.0",
-    "horae-time": "0.7.0",
-    "leto": "0.53.0",
-    "proteus-mat": "0.5.0",
-    "harmonia-coupling": "0.2.0",
+    "aequitas": "0.14.4",
+    "athena-core": "0.9.0",
+    "eunomia": "0.14.1",
+    "gaia-cartesian": "0.7.0",
+    "horae-time": "0.10.2",
+    "leto": "0.58.0",
+    "proteus-mat": "0.8.3",
+    "harmonia-coupling": "0.4.0",
 }
 
 
