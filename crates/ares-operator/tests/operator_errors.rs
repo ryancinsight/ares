@@ -1,12 +1,12 @@
 //! Error-reporting regressions for [`ConstrainedStiffness`] (#128).
 
-use aequitas::systems::si::quantities::{Dimensionless, Force, Length, Pressure};
+use aequitas::systems::si::quantities::{Dimensionless, ElasticModulus, Force, Length};
 use ares::{Component, DirichletConditions, NodeIndex, PrescribedDisplacement, SimplexMesh};
 use ares_operator::ConstrainedStiffness;
 use athena_core::{KrylovBackend, LinearOperator};
 use athena_leto::{LetoBackend, LetoBackendError};
 use leto::Array1;
-use proteus::IsotropicModuli;
+use proteus::{IsotropicModuli, PoissonsRatio, YoungsModulus};
 
 fn unit_square_operator<R>(run: impl FnOnce(&ConstrainedStiffness<'_, f64, 2, 3>) -> R) -> R {
     let nodes =
@@ -21,8 +21,8 @@ fn unit_square_operator<R>(run: impl FnOnce(&ConstrainedStiffness<'_, f64, 2, 3>
     let mesh = SimplexMesh::try_new(&nodes, &cells).expect("valid mesh");
     let conditions = DirichletConditions::try_new(&prescribed, mesh.node_count()).expect("valid");
     let moduli = IsotropicModuli::from_young_poisson(
-        Pressure::from_base(200e9_f64),
-        Dimensionless::from_base(0.3_f64),
+        YoungsModulus::new(ElasticModulus::from_base(200e9_f64)).expect("valid Young's modulus"),
+        PoissonsRatio::new(Dimensionless::from_base(0.3_f64)).expect("valid Poisson's ratio"),
     )
     .expect("positive-definite moduli");
     let operator = ConstrainedStiffness::new(mesh, moduli, conditions);
@@ -108,8 +108,8 @@ fn apply_and_load_reject_out_of_range_dirichlet_conditions() {
     let mesh = SimplexMesh::try_new(&nodes, &cells).expect("valid 4-node mesh");
     let conditions = DirichletConditions::try_new(&held, 1000).expect("valid for bare count 1000");
     let moduli = IsotropicModuli::from_young_poisson(
-        Pressure::from_base(200e9_f64),
-        Dimensionless::from_base(0.3_f64),
+        YoungsModulus::new(ElasticModulus::from_base(200e9_f64)).expect("valid Young's modulus"),
+        PoissonsRatio::new(Dimensionless::from_base(0.3_f64)).expect("valid Poisson's ratio"),
     )
     .expect("positive-definite moduli");
     let operator = ConstrainedStiffness::new(mesh, moduli, conditions);

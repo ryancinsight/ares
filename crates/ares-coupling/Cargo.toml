@@ -27,7 +27,7 @@ leto-ops.workspace = true
 
 [dev-dependencies]
 aequitas.workspace = true
-horae = { package = "horae-time", version = "0.7.0", default-features = false }
+horae = { package = "horae-time", version = "0.10.2", default-features = false }
 proteus.workspace = true
 
 [lints]

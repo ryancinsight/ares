@@ -39,7 +39,6 @@ pub struct StructuralPartition<'system, T: RealScalar + RealField, const D: usiz
     external: Vec<Force<T>>,
     load: Vec<Force<T>>,
     state_typed: Vec<Length<T>>,
-    input_typed: Vec<Stress<T>>,
     policy: ConvergencePolicy<T>,
     backend: LetoBackend<T>,
     workspace: CgWorkspace<LetoBackend<T>>,
@@ -108,11 +107,7 @@ impl<'system, T: RealScalar + RealField, const D: usize, const N: usize>
             ],
             external: vec![Force::from_base(<T as NumericElement>::ZERO); dofs],
             load: vec![Force::from_base(<T as NumericElement>::ZERO); dofs],
-            state_typed: vec![Length::from_base(<T as NumericElement>::ZERO); dofs],
-            input_typed: vec![
-                Stress::from_base(<T as NumericElement>::ZERO);
-                interface.input_dimension()
-            ],
+            state_typed: Vec::with_capacity(0),
             policy,
             backend,
             workspace,
@@ -260,6 +255,8 @@ impl<'system, T: RealScalar + RealField, const D: usize, const N: usize>
 impl<T: RealScalar + RealField, const D: usize, const N: usize> Partition<T>
     for StructuralPartition<'_, T, D, N>
 {
+    type InputDim = aequitas::systems::si::dimensions::Stress;
+    type OutputDim = aequitas::systems::si::dimensions::Length;
     type Error = PartitionError;
 
     /// No replay state to capture. Every internally owned buffer is derived
@@ -292,43 +289,29 @@ impl<T: RealScalar + RealField, const D: usize, const N: usize> Partition<T>
         &mut self,
         _substep: Substep<T>,
         state: &mut [T],
-        input: &[T],
+        input: &[Stress<T>],
     ) -> Result<(), Self::Error> {
-        // Harmonia's `Partition` still exchanges raw host slices. The inherent
-        // solve is typed; this adapter retags at the trait boundary.
         let zero_length = Length::from_base(<T as NumericElement>::ZERO);
-        let zero_stress = Stress::from_base(<T as NumericElement>::ZERO);
         self.state_typed.resize(state.len(), zero_length);
-        self.input_typed.resize(input.len(), zero_stress);
         for (slot, value) in self.state_typed.iter_mut().zip(state.iter()) {
             *slot = Length::from_base(*value);
         }
-        for (slot, value) in self.input_typed.iter_mut().zip(input.iter()) {
-            *slot = Stress::from_base(*value);
-        }
         let mut state_typed = core::mem::take(&mut self.state_typed);
-        let input_typed = core::mem::take(&mut self.input_typed);
-        let result = self.solve_for_traction(&mut state_typed, &input_typed);
+        let result = self.solve_for_traction(&mut state_typed, input);
         if result.is_ok() {
             for (slot, value) in state.iter_mut().zip(state_typed.iter()) {
                 *slot = value.into_base();
             }
         }
         self.state_typed = state_typed;
-        self.input_typed = input_typed;
         result
     }
 
-    fn export(&self, state: &[T], output: &mut [T]) -> Result<(), Self::Error> {
+    fn export(&self, state: &[T], output: &mut [Length<T>]) -> Result<(), Self::Error> {
         let state_typed: Vec<Length<T>> = state.iter().copied().map(Length::from_base).collect();
-        let mut typed_out = vec![Length::from_base(<T as NumericElement>::ZERO); output.len()];
         self.interface
-            .write_displacement(&state_typed, &mut typed_out)
-            .map_err(PartitionError::Interface)?;
-        for (slot, value) in output.iter_mut().zip(typed_out.iter()) {
-            *slot = value.into_base();
-        }
-        Ok(())
+            .write_displacement(&state_typed, output)
+            .map_err(PartitionError::Interface)
     }
 }
 

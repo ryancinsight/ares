@@ -29,13 +29,13 @@ pulled along `x = 1`. It also uses `ares` (`ares-solid`), `athena-core`,
 `athena-leto`, `leto`, `aequitas` and `proteus-mat`.
 
 ```rust
-use aequitas::systems::si::quantities::{Dimensionless, Force, Length, Pressure};
+use aequitas::systems::si::quantities::{Dimensionless, Force, Length, ElasticModulus};
 use ares::{Component, DirichletConditions, NodeIndex, PrescribedDisplacement, SimplexMesh};
 use ares_operator::ConstrainedStiffness;
-use athena_core::{Cg, CgWorkspace, ConvergencePolicy, Identity};
+use athena_core::{AbsoluteTolerance, Cg, CgWorkspace, ConvergencePolicy, Identity, RelativeTolerance};
 use athena_leto::LetoBackend;
 use leto::Array1;
-use proteus::IsotropicModuli;
+use proteus::{IsotropicModuli, PoissonsRatio, YoungsModulus};
 
 let z = Length::from_base(0.0);
 let o = Length::from_base(1.0);
@@ -50,10 +50,7 @@ let prescribed = [
 ];
 let mesh = SimplexMesh::try_new(&nodes, &cells).expect("valid mesh");
 let conditions = DirichletConditions::try_new(&prescribed, mesh.node_count()).expect("valid");
-let moduli = IsotropicModuli::from_young_poisson(
-    Pressure::from_base(200e9),
-    Dimensionless::from_base(0.3),
-)
+let moduli = IsotropicModuli::from_young_poisson(YoungsModulus::new(ElasticModulus::from_base(200e9)).expect("valid Young's modulus"), PoissonsRatio::new(Dimensionless::from_base(0.3)).expect("valid Poisson's ratio"))
 .expect("inside the positive-definite domain");
 let operator = ConstrainedStiffness::new(mesh, moduli, conditions);
 
@@ -69,7 +66,12 @@ let backend = LetoBackend::<f64>::default();
 let right_hand_side = Array1::from_shape_vec([8], load.to_vec()).expect("valid vector");
 let mut solution = Array1::zeros([8]);
 let mut workspace = CgWorkspace::new(&backend, 8).expect("workspace");
-let policy = ConvergencePolicy::<f64>::new(1e-18, 1e-12, 200).expect("valid policy");
+let policy = ConvergencePolicy::new(
+    AbsoluteTolerance::from_residual_units(1e-18),
+    RelativeTolerance::from_ratio(1e-12),
+    200,
+)
+.expect("valid policy");
 let report = Cg::<LetoBackend<f64>>::solve_into(
     &backend, &operator, &Identity, &right_hand_side,
     &mut solution, &mut workspace, policy,

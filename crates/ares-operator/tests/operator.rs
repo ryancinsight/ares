@@ -17,22 +17,27 @@
     reason = "the exact comparisons are exact by derivation rather than by luck. The relay check compares two routes through the same arithmetic, so any difference is an adapter defect and not rounding. The constrained displacements are exactly zero by induction over the iteration: the initial guess is zero, so the constrained residual starts at b_c - u_c = 0; the operator's constrained rows are the identity, so (A p)_c = p_c; and every update is therefore a multiply-add on exact zeros, which stays exactly zero for as many iterations as the solver runs. The residual-floor checks are exact too: the hand-evaluated values are short dyadic rationals, so every intermediate is exact and the expected floor applies the same `gamma` and `sqrt` as the method, and doubling is exact in binary floating point."
 )]
 
-use aequitas::systems::si::quantities::{Dimensionless, Force, Length, Pressure, Stress};
+use aequitas::systems::si::quantities::{Dimensionless, ElasticModulus, Force, Length, Stress};
 use ares::{
     Component, DirichletConditions, NodeIndex, PrescribedDisplacement, SimplexMesh,
     TractionBoundary, TractionFacet,
 };
 use ares_operator::ConstrainedStiffness;
-use athena_core::{Cg, CgWorkspace, ConvergencePolicy, Identity, KrylovBackend, LinearOperator};
+use athena_core::{
+    AbsoluteTolerance, Cg, CgWorkspace, ConvergencePolicy, Identity, KrylovBackend, LinearOperator,
+    RelativeTolerance,
+};
 use athena_leto::LetoBackend;
 use eunomia::{FloatElement, NumericElement, RealField};
 use leto::Array1;
-use proteus::IsotropicModuli;
+use proteus::{IsotropicModuli, PoissonsRatio, YoungsModulus};
 
 fn moduli<T: RealField>(young: f64, poisson: f64) -> IsotropicModuli<T> {
     IsotropicModuli::from_young_poisson(
-        Pressure::from_base(T::from_f64(young)),
-        Dimensionless::from_base(T::from_f64(poisson)),
+        YoungsModulus::new(ElasticModulus::from_base(T::from_f64(young)))
+            .expect("valid Young's modulus"),
+        PoissonsRatio::new(Dimensionless::from_base(T::from_f64(poisson)))
+            .expect("valid Poisson's ratio"),
     )
     .expect("inside the positive-definite domain")
 }
@@ -137,7 +142,12 @@ fn conjugate_gradients_converges_on_the_constrained_operator() {
     let right_hand_side = Array1::from_shape_vec([8], load.to_vec()).expect("valid vector");
     let mut solution = Array1::zeros([8]);
     let mut workspace = CgWorkspace::new(&backend, 8).expect("workspace");
-    let policy = ConvergencePolicy::<f64>::new(1e-18, 1e-12, 200).expect("valid policy");
+    let policy = ConvergencePolicy::new(
+        AbsoluteTolerance::from_residual_units(1e-18),
+        RelativeTolerance::from_ratio(1e-12),
+        200,
+    )
+    .expect("valid policy");
 
     let report = Cg::<LetoBackend<f64>>::solve_into(
         &backend,
@@ -226,7 +236,12 @@ fn a_prescribed_displacement_is_reproduced_by_the_solve() {
     let right_hand_side = Array1::from_shape_vec([8], load).expect("valid vector");
     let mut solution = Array1::zeros([8]);
     let mut workspace = CgWorkspace::new(&backend, 8).expect("workspace");
-    let policy = ConvergencePolicy::<f64>::new(1e-18, 1e-12, 200).expect("valid policy");
+    let policy = ConvergencePolicy::new(
+        AbsoluteTolerance::from_residual_units(1e-18),
+        RelativeTolerance::from_ratio(1e-12),
+        200,
+    )
+    .expect("valid policy");
     let report = Cg::<LetoBackend<f64>>::solve_into(
         &backend,
         &operator,

@@ -37,7 +37,7 @@ use aequitas::systems::si::quantities::{Length, Stress};
 use ares::{DirichletConditions, SimplexMesh, TractionFacet};
 use ares_coupling::{InvalidInterface, StructuralInterface, StructuralPartition};
 use ares_operator::ConstrainedStiffness;
-use athena_core::{ConvergencePolicy, NoObserver};
+use athena_core::{AbsoluteTolerance, ConvergencePolicy, NoObserver, RelativeTolerance};
 use eunomia::RealField;
 use harmonia::{
     CouplingError, FullRelaxation, IdentityTransfer, PairComponents, Partition, PartitionedPair,
@@ -90,7 +90,12 @@ fn couple(
     };
 
     let mut estimate = partition(
-        ConvergencePolicy::new(0.0, ESTIMATE_TOLERANCE, SOLVE_BUDGET).expect("valid policy"),
+        ConvergencePolicy::new(
+            AbsoluteTolerance::from_residual_units(0.0),
+            RelativeTolerance::from_ratio(ESTIMATE_TOLERANCE),
+            SOLVE_BUDGET,
+        )
+        .expect("valid policy"),
     );
     let mut traction = vec![Stress::from_base(0.0); estimate.input_dimension()];
     for slot in traction.as_chunks_mut::<2>().0 {
@@ -102,8 +107,14 @@ fn couple(
         .expect("the estimate solves");
 
     let threshold = operator().residual_floor(&state).expect("well-shaped");
-    let mut coupled =
-        partition(ConvergencePolicy::new(threshold, 0.0, SOLVE_BUDGET).expect("valid policy"));
+    let mut coupled = partition(
+        ConvergencePolicy::new(
+            AbsoluteTolerance::from_residual_units(threshold),
+            RelativeTolerance::from_ratio(0.0),
+            SOLVE_BUDGET,
+        )
+        .expect("valid policy"),
+    );
     coupled
         .solve_for_traction(&mut state, &traction)
         .expect("the coupling step solves");
@@ -154,6 +165,8 @@ struct PrescribedTraction {
 }
 
 impl Partition<f64> for PrescribedTraction {
+    type InputDim = aequitas::systems::si::dimensions::Length;
+    type OutputDim = aequitas::systems::si::dimensions::Stress;
     type Error = Infallible;
     type Checkpoint = ();
 
@@ -177,30 +190,32 @@ impl Partition<f64> for PrescribedTraction {
         &mut self,
         _substep: Substep<f64>,
         state: &mut [f64],
-        _input: &[f64],
+        _input: &[Length<f64>],
     ) -> Result<(), Self::Error> {
         state.copy_from_slice(&self.traction);
         Ok(())
     }
 
-    fn export(&self, state: &[f64], output: &mut [f64]) -> Result<(), Self::Error> {
-        output.copy_from_slice(state);
+    fn export(&self, state: &[f64], output: &mut [Stress<f64>]) -> Result<(), Self::Error> {
+        for (slot, value) in output.iter_mut().zip(state.iter()) {
+            *slot = Stress::from_base(*value);
+        }
         Ok(())
     }
 }
 
 struct UniformFacetTransfer(usize);
 
-impl Transfer<f64> for UniformFacetTransfer {
+impl Transfer<f64, aequitas::systems::si::dimensions::Stress> for UniformFacetTransfer {
     fn destination_dimension(&self, source_dimension: usize) -> usize {
         source_dimension * self.0
     }
 
     fn transfer<'a>(
         &self,
-        source: &'a [f64],
-        scratch: &'a mut [f64],
-    ) -> Result<Cow<'a, [f64]>, TransferError> {
+        source: &'a [Stress<f64>],
+        scratch: &'a mut [Stress<f64>],
+    ) -> Result<Cow<'a, [Stress<f64>]>, TransferError> {
         let expected = self.destination_dimension(source.len());
         if scratch.len() != expected {
             return Err(TransferError::Dimension {
@@ -228,8 +243,8 @@ fn structural_window_replays_after_rejection_and_preserves_interface_work() {
     };
     let mut structural_state = vec![-0.0; structure.state_dimension()];
     let mut boundary_state = [-0.0; 2];
-    let mut structural_input = vec![-0.0; structure.input_dimension()];
-    let mut boundary_input = vec![-0.0; structure.output_dimension()];
+    let mut structural_input = vec![Stress::from_base(-0.0); structure.input_dimension()];
+    let mut boundary_input = vec![Length::from_base(-0.0); structure.output_dimension()];
     let model = PairComponents::new(
         structure,
         boundary,
@@ -241,7 +256,16 @@ fn structural_window_replays_after_rejection_and_preserves_interface_work() {
         PartitionedPair::<_, f64, 1, 1>::for_model(model).expect("compatible interfaces");
     let start = Instant::new(Time::from_base(0.0)).expect("valid start");
     let step = StepSize::new(Time::from_base(0.25)).expect("positive window");
+    let policy = |budget| {
+        ConvergencePolicy::new(
+            AbsoluteTolerance::from_residual_units(1e-12),
+            RelativeTolerance::from_ratio(0.0),
+            budget,
+        )
+        .expect("valid policy")
+    };
     let mut solve = |pair: &mut PartitionedPair<_, f64, 1, 1>, budget| {
+        let p = policy(budget);
         pair.solve_window(
             start,
             step,
@@ -249,7 +273,7 @@ fn structural_window_replays_after_rejection_and_preserves_interface_work() {
             &mut boundary_state,
             &mut structural_input,
             &mut boundary_input,
-            &ConvergencePolicy::new(1e-12, 0.0, budget).expect("valid policy"),
+            [&p, &p],
             &mut NoObserver,
         )
     };
@@ -261,12 +285,13 @@ fn structural_window_replays_after_rejection_and_preserves_interface_work() {
     for value in structural_state
         .iter()
         .chain(&boundary_state)
-        .chain(&structural_input)
-        .chain(&boundary_input)
+        .chain(structural_input.iter().map(Stress::as_base))
+        .chain(boundary_input.iter().map(Length::as_base))
     {
         assert_eq!(value.to_bits(), (-0.0_f64).to_bits());
     }
 
+    let p8 = policy(8);
     let report = pair
         .solve_window(
             start,
@@ -275,19 +300,26 @@ fn structural_window_replays_after_rejection_and_preserves_interface_work() {
             &mut boundary_state,
             &mut structural_input,
             &mut boundary_input,
-            &ConvergencePolicy::new(1e-12, 0.0, 8).expect("valid policy"),
+            [&p8, &p8],
             &mut NoObserver,
         )
         .expect("the repeated window converges");
-    assert!(report.residual_norm <= report.threshold);
-    assert_eq!(structural_input, expected_traction);
+    assert!(report.first.residual_norm <= report.first.threshold);
+    assert!(report.second.residual_norm <= report.second.threshold);
+    assert_eq!(
+        structural_input
+            .iter()
+            .map(|s| s.into_base())
+            .collect::<Vec<_>>(),
+        expected_traction
+    );
     assert_eq!(boundary_state, traction);
     for (actual, expected) in structural_state.iter().zip(&reference) {
         assert!((actual - expected).abs() < 1e-12);
     }
     let (model, _) = pair.into_parts();
     let (structure, ..) = model.into_parts();
-    let mut exported = vec![0.0; structure.output_dimension()];
+    let mut exported = vec![Length::from_base(0.0); structure.output_dimension()];
     structure
         .export(&structural_state, &mut exported)
         .expect("valid interface");
@@ -296,7 +328,10 @@ fn structural_window_replays_after_rejection_and_preserves_interface_work() {
         &fixture,
         &structure,
         &structural_state,
-        &structural_input,
+        &structural_input
+            .iter()
+            .map(|s| s.into_base())
+            .collect::<Vec<_>>(),
         threshold,
     );
 }
@@ -317,7 +352,7 @@ fn the_exported_displacement_matches_the_interface_nodes() {
     let fixture = Fixture::new(4, 2);
     let (partition, state, _, _) = couple(&fixture, [2.0e6, 0.0]);
 
-    let mut exported = vec![0.0_f64; partition.output_dimension()];
+    let mut exported = vec![Length::from_base(0.0_f64); partition.output_dimension()];
     partition
         .export(&state, &mut exported)
         .expect("well-shaped");
@@ -325,14 +360,14 @@ fn the_exported_displacement_matches_the_interface_nodes() {
     for (position, node) in fixture.interface_nodes.iter().enumerate() {
         for component in 0..2 {
             assert_eq!(
-                exported[position * 2 + component],
+                exported[position * 2 + component].into_base(),
                 state[node * 2 + component],
                 "exchange position {position} does not carry node {node}"
             );
         }
     }
     assert!(
-        exported.iter().any(|v| v.abs() > 0.0),
+        exported.iter().any(|v| v.into_base().abs() > 0.0),
         "the interface did not move, so the export check is vacuous"
     );
 }
@@ -390,7 +425,7 @@ fn a_uniform_normal_traction_extends_the_strip() {
     let fixture = Fixture::new(8, 4);
     let pressure = 1.0e6_f64;
     let (partition, state, _, _) = couple(&fixture, [pressure, 0.0]);
-    let mut exported = vec![0.0_f64; partition.output_dimension()];
+    let mut exported = vec![Length::from_base(0.0_f64); partition.output_dimension()];
     partition
         .export(&state, &mut exported)
         .expect("well-shaped");
@@ -399,7 +434,7 @@ fn a_uniform_normal_traction_extends_the_strip() {
         .as_chunks::<2>()
         .0
         .iter()
-        .map(|u| u[0])
+        .map(|u| u[0].into_base())
         .sum::<f64>()
         / (fixture.interface_nodes.len() as f64);
     assert!(
