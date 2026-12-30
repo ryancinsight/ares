@@ -19,6 +19,8 @@ SINGLE = (
     "gaia-cartesian",
     "horae-time",
     "leto",
+    "leto-ops",
+    "athena-leto",
     "proteus-mat",
 )
 EXPECTED = {
@@ -27,7 +29,9 @@ EXPECTED = {
     "eunomia": "0.14.1",
     "gaia-cartesian": "0.7.0",
     "horae-time": "0.10.2",
-    "leto": "0.58.0",
+    "leto": "0.59.0",
+    "leto-ops": "0.64.0",
+    "athena-leto": "0.11.0",
     "proteus-mat": "0.8.3",
     "harmonia-coupling": "0.4.0",
 }

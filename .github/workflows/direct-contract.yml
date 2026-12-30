@@ -1,0 +1,25 @@
+name: Direct solver boundary
+on:
+  pull_request:
+    paths:
+      - 'crates/ares-operator/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/direct-contract.yml'
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: current
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+        with:
+          toolchain: 1.97.0
+      - name: Check direct refusal and independent mechanical residual
+        working-directory: current
+        run: cargo test --release --locked -p ares-operator --test solver_contract
