@@ -21,7 +21,7 @@ one CI does not build by default. See
 
 ```toml
 [dependencies]
-ares-operator = "0.4.0"
+ares-operator = "0.6.0"
 ```
 
 The example solves a unit square of two triangles, held along `x = 0` and
@@ -103,6 +103,22 @@ operator can fail only on the vectors a caller passes:
   same length error.
 
 `new`, `dimension` and the accessors cannot fail.
+
+## Requiring a unique direct solve
+
+For an assembled CSR matrix, call `LinearSolverChain::solve_direct` when a
+successful factorization is required. Match
+`LetoBackendError::Leto(leto::LetoError::SingularMatrix { column })` to
+distinguish a refused pivot from an invalid input or size limit. The column
+is an elimination step and may differ from a physical degree of freedom.
+The direct threshold is exclusive. A larger system requires an explicit
+size decision before attempting LU, which can allocate a dense matrix.
+
+The matrix-free CG example above checks convergence only. A small residual,
+especially for zero load, cannot establish that all rigid modes were removed.
+The direct pivot test is also numerical and does not certify exact rank.
+`tests/solver_contract.rs` checks a rigid rotation and its restraint against
+the actual operator, and a separate ungrounded conduction matrix.
 
 ## Residual floor
 
