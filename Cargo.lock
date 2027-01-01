@@ -682,7 +682,7 @@ dependencies = [
 name = "mnemosyne-arena"
 version = "0.15.0-alpha.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4b02e8e02a18796124f0aebffdbd741631a53aa32880c18213c42594e87fe5ab"
+checksum = "d6deb91ac6adc8b4e402e675bd002b95ef80d6f05bfba4577eabd546a3258f19"
 dependencies = [
  "libc",
  "mnemosyne-backend 0.12.0-alpha.1",
@@ -714,7 +714,7 @@ dependencies = [
 name = "mnemosyne-backend"
 version = "0.12.0-alpha.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f9e29f86836df9d0c3cdea81bb2663eac13d40dc5eda83dc54412375d713224a"
+checksum = "82caa87d8ba35d3dae84a0720034ab77b1b60770c8f0bc7458fec9b2c6bab8a5"
 dependencies = [
  "libc",
  "mnemosyne-memory-core 0.10.0-alpha.1",
@@ -752,7 +752,7 @@ dependencies = [
 name = "mnemosyne-decay"
 version = "0.11.0-alpha.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b1965a4232e1ce5e0e191237ac6009375b6aad9dd0b7b4abc28984ad3e0e8e19"
+checksum = "95a9191283acfe55c6c9dc7552eff7b8bd70160fab163dc4d209b0095eb68bbc"
 dependencies = [
  "mnemosyne-arena 0.15.0-alpha.2",
  "mnemosyne-backend 0.12.0-alpha.1",
@@ -810,7 +810,7 @@ dependencies = [
 name = "mnemosyne-local"
 version = "0.15.0-alpha.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8857b56b694ea400271e5a2d851b563bcd44f197879cd1c43f43c3a005f424d9"
+checksum = "410e4d39e771b8df2da13574b76ed95ea92cdbe40e6878f1b81ef551560bf2bb"
 dependencies = [
  "melinoe",
  "mnemosyne-arena 0.15.0-alpha.2",
@@ -856,7 +856,7 @@ dependencies = [
 name = "mnemosyne-memory"
 version = "0.18.0-alpha.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7ba5df8a1731c746ea90067280f58ba2c88dab6a6e6d25e303b5508300456c8e"
+checksum = "1507b9481dd274c53059a76af54867aad660868edde9275a86f7cfa4d2bbeb64"
 dependencies = [
  "mnemosyne-arena 0.15.0-alpha.2",
  "mnemosyne-backend 0.12.0-alpha.1",
@@ -897,7 +897,7 @@ dependencies = [
 name = "mnemosyne-memory-core"
 version = "0.10.0-alpha.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "82942ee6fbfbe1cdf8c30dd64a5e73e91e3d2044415659f77aa8c1979b1bae84"
+checksum = "5cfc1b3693bccbf8603dd47c62d0d5819ba9a54af34b2205782b9319e96a8f55"
 dependencies = [
  "aequitas",
  "libc",
@@ -931,7 +931,7 @@ dependencies = [
 name = "mnemosyne-prof"
 version = "0.9.0-alpha.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4222a44c33bb1ea55876daaf4cf7cc32f918f4a6eaa461ad73d9349d1c2a0781"
+checksum = "5abc096a537f9702247580d3fea57ff7108e843fe48ae1ab09f8fccae9fed350"
 dependencies = [
  "backtrace",
  "mnemosyne-build-util",
