@@ -6,6 +6,7 @@ use athena_leto::{LetoBackend, LetoBackendError};
 use eunomia::{NumericElement, RealField};
 use leto::{ArrayView1, ArrayViewMut1};
 use leto_ops::RealScalar;
+use mnemosyne::RegionSlice;
 use proteus::IsotropicModuli;
 
 /// The Dirichlet-constrained stiffness of one mesh, as an Athena operator.
@@ -29,9 +30,9 @@ pub struct ConstrainedStiffness<'system, T, const D: usize, const N: usize> {
     mesh: SimplexMesh<'system, T, D, N>,
     moduli: IsotropicModuli<T>,
     conditions: DirichletConditions<'system, T, D>,
-    input: core::cell::RefCell<Vec<Length<T>>>,
-    scratch: core::cell::RefCell<Vec<Length<T>>>,
-    image: core::cell::RefCell<Vec<Force<T>>>,
+    pub(super) input: core::cell::RefCell<RegionSlice<Length<T>>>,
+    scratch: core::cell::RefCell<RegionSlice<Length<T>>>,
+    pub(super) image: core::cell::RefCell<RegionSlice<Force<T>>>,
 }
 
 impl<'system, T: RealField, const D: usize, const N: usize> ConstrainedStiffness<'system, T, D, N> {
@@ -55,9 +56,9 @@ impl<'system, T: RealField, const D: usize, const N: usize> ConstrainedStiffness
             mesh,
             moduli,
             conditions,
-            input: core::cell::RefCell::new(vec![zero_length; dofs]),
-            scratch: core::cell::RefCell::new(vec![zero_length; dofs]),
-            image: core::cell::RefCell::new(vec![zero_force; dofs]),
+            input: core::cell::RefCell::new(RegionSlice::from_fn(dofs, |_| zero_length)),
+            scratch: core::cell::RefCell::new(RegionSlice::from_fn(dofs, |_| zero_length)),
+            image: core::cell::RefCell::new(RegionSlice::from_fn(dofs, |_| zero_force)),
         }
     }
 

@@ -1,5 +1,11 @@
 # ares Atlas v1 release handoffs
 
+## Target ares-operator 0.6.1 [patch]
+
+- [x] [patch] #148 Verify exact sizes and release addresses for operator
+  storage and the residual incidence counts under a System allocator.
+- [ ] [patch] Validate a single published provider across Athena and Leto.
+
 Atlas audited [`16970dc4`](https://github.com/ryancinsight/ares/commit/16970dc4bf846fe7e867bb4a1e4bcacc2fe83984) on 2026-12-02. Default [`16970dc4`](https://github.com/ryancinsight/ares/commit/16970dc4bf846fe7e867bb4a1e4bcacc2fe83984) matched the audited gitlink. Start with **0.3.x → 0.4.x** and choose exact package candidate numbers through the local release plan.
 
 [Atlas provider and consumer contracts](https://github.com/ryancinsight/atlas/blob/a126c0e81cb5838f98be61808035f0dcd23b8423/docs/coordination/v1-release/README.md#provider-changes-and-consumer-acceptance) · [Atlas patch sprint checklist](https://github.com/ryancinsight/atlas/blob/a126c0e81cb5838f98be61808035f0dcd23b8423/docs/coordination/v1-release/sprints.md) · [Full crate dependency inventory](https://github.com/ryancinsight/atlas/blob/a126c0e81cb5838f98be61808035f0dcd23b8423/docs/coordination/v1-release/dependencies.tsv)

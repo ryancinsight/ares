@@ -1,5 +1,13 @@
 # Changelog
 
+## ares-operator 0.6.1 — Unreleased
+
+### Fixed
+
+- [patch] #148 Retain three Mnemosyne regions for constrained stiffness.
+  Reuse the input and force buffers during residual evaluation and allocate
+  only the node incidence counts for that call.
+
 ## [0.4.0] - Unreleased
 
 ### Changed

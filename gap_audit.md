@@ -1,5 +1,15 @@
 # Ares Gap Audit
 
+## Stiffness storage [patch] — #148
+
+At 61996393 neither window produced provider events. The square fixture
+now requires three eight-scalar regions and one call-local region of four
+node counts. With only a prescribed component of magnitude one, the
+projected field vanishes. The identity contribution gives norm one with
+two cells at the busiest node. The independent floor is twice gamma(18).
+The isolated registry rehearsal still includes legacy providers through
+upstream libraries. Do not release this split graph.
+
 ## Verified downstream provider migration
 
 A new external Cargo project resolved the consuming package without a pre-existing lock or provider overrides. Its registry graph includes `horae-time 0.4.0`, `proteus-mat 0.3.0`. The committed lock passes 120 executed tests covering structural verification, analytical solutions and field exchange (0 tests excluded or skipped in that run). Ares pins the migrated Git-only Harmonia source. Its Cargo dependency follows the package name on that source. Harmonia’s registry identity and graduation remain a separate decision.
