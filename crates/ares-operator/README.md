@@ -1,6 +1,6 @@
 # ares-operator
 
-ConstrainedStiffness allocates three Mnemosyne regions. Its residual
+`ConstrainedStiffness` allocates three Mnemosyne regions. Its residual
 floor reuses the input and image buffers after fully overwriting them
 and releases a separate node incidence region at the end of the call.
 
