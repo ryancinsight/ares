@@ -469,3 +469,37 @@ fn the_residual_floor_rejects_a_misshaped_displacement() {
         athena_leto::LetoBackendError::LengthMismatch { left: 8, right: 7 }
     ));
 }
+
+#[path = "operator/observe.rs"]
+mod observe;
+#[global_allocator]
+static HOST: mnemosyne::counting::CountingAllocator<std::alloc::System> =
+    mnemosyne::counting::CountingAllocator::new(std::alloc::System);
+
+#[test]
+fn operator_uses_three_provider_regions() {
+    let (nodes, cells, prescribed) = fixture();
+    let mesh = SimplexMesh::try_new(&nodes, &cells).expect("square");
+    let bc = DirichletConditions::try_new(&prescribed, mesh.node_count()).expect("fixed edge");
+    let material = moduli::<f64>(200e9, 0.3);
+    observe::verify(0, [8 * size_of::<f64>(); 3], || {
+        ConstrainedStiffness::new(mesh, material, bc)
+    });
+}
+
+#[test]
+fn floor_uses_only_one_incidence_region() {
+    let (nodes, cells, prescribed) = fixture();
+    let mesh = SimplexMesh::try_new(&nodes, &cells).expect("square");
+    let bc = DirichletConditions::try_new(&prescribed, mesh.node_count()).expect("fixed edge");
+    let op = ConstrainedStiffness::new(mesh, moduli::<f64>(200e9, 0.3), bc);
+    // Only a prescribed row is nonzero. P u vanishes, the identity row
+    // contributes exactly one and the busiest node has two incident cells.
+    let mut u = [Length::from_base(0.); 8];
+    u[0] = Length::from_base(-1.);
+    let scaled = (3. + 2. * 2. + 9. + 2.) * (f64::EPSILON / 2.);
+    observe::verify(1, [4 * size_of::<usize>()], || {
+        let floor = op.residual_floor(&u).expect("valid field");
+        assert_eq!(floor.to_bits(), (2. * (scaled / (1. - scaled))).to_bits());
+    });
+}

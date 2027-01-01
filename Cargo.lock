@@ -88,7 +88,7 @@ dependencies = [
 
 [[package]]
 name = "ares-operator"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "aequitas",
  "ares-solid",
@@ -97,7 +97,10 @@ dependencies = [
  "eunomia",
  "leto",
  "leto-ops",
+ "mnemosyne-memory 0.18.0-alpha.6",
  "proteus-mat",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -676,6 +679,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "mnemosyne-arena"
+version = "0.15.0-alpha.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d6deb91ac6adc8b4e402e675bd002b95ef80d6f05bfba4577eabd546a3258f19"
+dependencies = [
+ "libc",
+ "mnemosyne-backend 0.12.0-alpha.1",
+ "mnemosyne-memory-core 0.10.0-alpha.1",
+ "themis-topology",
+]
+
+[[package]]
 name = "mnemosyne-backend"
 version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -693,6 +708,16 @@ checksum = "0d8547942c14c20a35f71efbf3560a3f21252f304a0cc1ed2a65687fa8f01195"
 dependencies = [
  "libc",
  "mnemosyne-memory-core 0.8.0",
+]
+
+[[package]]
+name = "mnemosyne-backend"
+version = "0.12.0-alpha.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "82caa87d8ba35d3dae84a0720034ab77b1b60770c8f0bc7458fec9b2c6bab8a5"
+dependencies = [
+ "libc",
+ "mnemosyne-memory-core 0.10.0-alpha.1",
 ]
 
 [[package]]
@@ -721,6 +746,17 @@ dependencies = [
  "mnemosyne-arena 0.13.0",
  "mnemosyne-backend 0.10.0",
  "mnemosyne-memory-core 0.8.0",
+]
+
+[[package]]
+name = "mnemosyne-decay"
+version = "0.11.0-alpha.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "95a9191283acfe55c6c9dc7552eff7b8bd70160fab163dc4d209b0095eb68bbc"
+dependencies = [
+ "mnemosyne-arena 0.15.0-alpha.2",
+ "mnemosyne-backend 0.12.0-alpha.1",
+ "mnemosyne-memory-core 0.10.0-alpha.1",
 ]
 
 [[package]]
@@ -771,6 +807,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "mnemosyne-local"
+version = "0.15.0-alpha.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "410e4d39e771b8df2da13574b76ed95ea92cdbe40e6878f1b81ef551560bf2bb"
+dependencies = [
+ "melinoe",
+ "mnemosyne-arena 0.15.0-alpha.2",
+ "mnemosyne-backend 0.12.0-alpha.1",
+ "mnemosyne-build-util",
+ "mnemosyne-decay 0.11.0-alpha.2",
+ "mnemosyne-memory-core 0.10.0-alpha.1",
+ "mnemosyne-prof 0.9.0-alpha.1",
+ "themis-topology",
+]
+
+[[package]]
 name = "mnemosyne-memory"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -801,6 +853,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "mnemosyne-memory"
+version = "0.18.0-alpha.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1507b9481dd274c53059a76af54867aad660868edde9275a86f7cfa4d2bbeb64"
+dependencies = [
+ "mnemosyne-arena 0.15.0-alpha.2",
+ "mnemosyne-backend 0.12.0-alpha.1",
+ "mnemosyne-decay 0.11.0-alpha.2",
+ "mnemosyne-local 0.15.0-alpha.2",
+ "mnemosyne-memory-core 0.10.0-alpha.1",
+ "mnemosyne-prof 0.9.0-alpha.1",
+]
+
+[[package]]
 name = "mnemosyne-memory-core"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -828,6 +894,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "mnemosyne-memory-core"
+version = "0.10.0-alpha.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5cfc1b3693bccbf8603dd47c62d0d5819ba9a54af34b2205782b9319e96a8f55"
+dependencies = [
+ "aequitas",
+ "libc",
+ "themis-topology",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
 name = "mnemosyne-prof"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -847,6 +925,17 @@ dependencies = [
  "backtrace",
  "mnemosyne-build-util",
  "mnemosyne-memory-core 0.8.0",
+]
+
+[[package]]
+name = "mnemosyne-prof"
+version = "0.9.0-alpha.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5abc096a537f9702247580d3fea57ff7108e843fe48ae1ab09f8fccae9fed350"
+dependencies = [
+ "backtrace",
+ "mnemosyne-build-util",
+ "mnemosyne-memory-core 0.10.0-alpha.1",
 ]
 
 [[package]]

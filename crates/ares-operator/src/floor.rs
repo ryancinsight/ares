@@ -1,8 +1,9 @@
 //! The rounding floor of evaluating this operator's residual.
-use aequitas::systems::si::quantities::Length;
+use aequitas::systems::si::quantities::{Force, Length};
 use ares::{CellContent, Dim, Simplex};
 use athena_leto::LetoBackendError;
 use eunomia::{FloatElement, NumericElement, RealField};
+use mnemosyne::RegionSlice;
 
 use crate::ConstrainedStiffness;
 
@@ -142,20 +143,19 @@ impl<T: RealField, const D: usize, const N: usize> ConstrainedStiffness<'_, T, D
         let mu = self.moduli().shear_modulus().as_base().abs();
 
         // |P u|: the constrained entries enter the action as zero.
-        let mut magnitude_field: Vec<Length<T>> = displacement
-            .iter()
-            .map(|value| Length::from_base(value.as_base().abs()))
-            .collect();
+        // The operator retains no semantic state in these two buffers.
+        // Overwrite every entry before reading it, including after another solve.
+        let mut magnitude_field = self.input.borrow_mut();
+        for (slot, value) in magnitude_field.iter_mut().zip(displacement) {
+            *slot = Length::from_base(value.as_base().abs());
+        }
         self.conditions().project(&mut magnitude_field);
-        let magnitude: Vec<T> = magnitude_field
-            .iter()
-            .map(|value| *value.as_base())
-            .collect();
-        let mut bound = vec![zero; dofs];
-        let mut cells_at_node = vec![0_usize; mesh.node_count()];
+        let mut bound_field = self.image.borrow_mut();
+        bound_field.fill(Force::from_base(zero));
+        let mut cells_at_node = RegionSlice::from_fn(mesh.node_count(), |_| 0_usize);
         {
-            let (nodal, _) = magnitude.as_chunks::<D>();
-            let (nodal_bound, _) = bound.as_chunks_mut::<D>();
+            let (nodal, _) = magnitude_field.as_chunks::<D>();
+            let (nodal_bound, _) = bound_field.as_chunks_mut::<D>();
             for connectivity in mesh.cells() {
                 let mut coordinates = [[zero; D]; N];
                 for (slot, node) in coordinates.iter_mut().zip(connectivity) {
@@ -179,7 +179,7 @@ impl<T: RealField, const D: usize, const N: usize> ConstrainedStiffness<'_, T, D
                 let mut gradient = [[zero; D]; D];
                 for (node, shape_gradient) in connectivity.iter().zip(&shape).skip(1) {
                     for (i, row) in gradient.iter_mut().enumerate() {
-                        let relative = nodal[*node][i] + reference[i];
+                        let relative = *nodal[*node][i].as_base() + *reference[i].as_base();
                         for (entry, component) in row.iter_mut().zip(shape_gradient) {
                             *entry += relative * component.abs();
                         }
@@ -208,17 +208,13 @@ impl<T: RealField, const D: usize, const N: usize> ConstrainedStiffness<'_, T, D
                         for (entry, component) in row.iter().zip(shape_gradient) {
                             sum += *entry * component.abs();
                         }
-                        *total += measure * sum;
+                        *total = Force::from_base(*total.as_base() + measure * sum);
                     }
                     cells_at_node[*node] += 1;
                 }
             }
         }
         // Constrained rows are identity rows, contributing u_i (squared below).
-        let mut bound_field: Vec<_> = bound
-            .iter()
-            .map(|value| aequitas::systems::si::quantities::Force::from_base(*value))
-            .collect();
         self.conditions().project(&mut bound_field);
         self.conditions()
             .carry_identity(displacement, &mut bound_field);
@@ -230,7 +226,7 @@ impl<T: RealField, const D: usize, const N: usize> ConstrainedStiffness<'_, T, D
             })
             .sqrt();
 
-        let busiest = cells_at_node.into_iter().max().unwrap_or(0);
+        let busiest = cells_at_node.iter().copied().max().unwrap_or(0);
         let terms = <T as FloatElement>::from_count(N + 2 * D + 9 + busiest);
         let unit_roundoff = T::EPSILON / two;
         let gamma = terms * unit_roundoff / (<T as NumericElement>::ONE - terms * unit_roundoff);
